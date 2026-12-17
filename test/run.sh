@@ -185,6 +185,7 @@ grep -q '^\*\*Verdict: Changes needed\.\*\* 1 must-fix, 2 should-fix\.$' "$tmp/p
 grep -q 'exactly one of: Ready to merge (nothing blocking), Changes needed' "$tmp/prompt" || fail "prompt does not list the verdicts"
 grep -q 'Must fix only when the diff alone shows it will happen. If it depends on code the diff does not show, it is Should fix' "$tmp/prompt" ||
   fail "prompt lets unseen code make a must-fix"
+# shellcheck disable=SC2016 # the backticks are literal
 grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/prompt" || fail "backticks lost from the prompt"
 tail -1 "$tmp/prompt" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
 
