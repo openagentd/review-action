@@ -33,6 +33,9 @@ inputs:
   max-reviews:
     description: Most reviews the bot posts on one pull request; later pushes are skipped. 0 for no limit.
     default: "10"
+  force:
+    description: Review even if the diff is unchanged since the bot's last review, and edit that review instead of posting another.
+    default: "false"
   agentd-version:
     description: The agentd release that runs the review.
     default: "4.1.0"
@@ -73,6 +76,7 @@ runs:
         MAX_BYTES: ${{ inputs.max-diff-bytes }}
         SETTLE: ${{ inputs.settle-seconds }}
         MAX_REVIEWS: ${{ inputs.max-reviews }}
+        FORCE: ${{ inputs.force }}
         BOT_LOGIN: ${{ inputs.github-token != '' && 'github-actions[bot]' || 'openagentd[bot]' }}
       run: bash "$GITHUB_ACTION_PATH/scripts/get-diff.sh"
 
@@ -110,6 +114,7 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         MODEL: ${{ inputs.model }}
         SHOW_MODEL: ${{ inputs.show-model }}
+        FORCE: ${{ inputs.force }}
         OUT_DIR: ${{ runner.temp }}/openagentd-review
       run: bash "$GITHUB_ACTION_PATH/scripts/post-review.sh"
 

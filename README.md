@@ -58,10 +58,36 @@ it would not tell you anything new:
   `cancel-in-progress`, as above, a burst of pushes is reviewed once, by
   the newest run.
 - The diff is the same as in the bot's last review (a re-run, a label, an
-  empty commit).
+  empty commit), unless `force` is true; see [Review again](#review-again).
 - The bot has posted `max-reviews` (10) reviews on the pull request.
 - Drafts are skipped by the job's `if`, and diffs over `max-diff-bytes`
   are not sent to the model.
+
+### Review again
+
+To have an unchanged diff reviewed again, for example after updating the
+action, let re-adding the `openagentd-review` label ask for it. Add
+`labeled` to the event types and set `force` for that label:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, labeled]
+concurrency:
+  # Adding an unrelated label must not cancel a running review.
+  group: openagentd-review-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name != 'openagentd-review' && github.run_id || 'review' }}
+  cancel-in-progress: true
+# ...
+      - uses: openagentd/review-action@v1
+        with:
+          model: openrouter:<model>
+          force: ${{ github.event.action == 'labeled' && github.event.label.name == 'openagentd-review' }}
+```
+
+Remove the label and add it again. A forced review of an unchanged diff
+edits the bot's last review instead of posting another, so `max-reviews`
+does not stop it; it still costs a model call. Only people with triage or
+write access can add labels.
 
 ### Review pull requests from forks
 
@@ -171,6 +197,7 @@ The review then posts as github-actions[bot].
 | `max-diff-bytes` | `200000` | Larger diffs are not reviewed; the review says so |
 | `settle-seconds` | `60` | Wait before reviewing, so a burst of pushes costs one review; `0` starts at once |
 | `max-reviews` | `10` | Most reviews on one pull request; `0` for no limit |
+| `force` | `false` | Review even if the diff is unchanged, editing the bot's last review; see [Review again](#review-again) |
 | `agentd-version` | `4.1.0` | The agentd release that runs the review |
 | `github-token` | | Post with this token instead of as openagentd[bot] |
 

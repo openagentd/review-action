@@ -10,12 +10,14 @@
 #   (with cancel-in-progress, a burst of pushes is reviewed once, by the
 #   newest run);
 # - the bot's latest review read this exact diff (a re-run, a label, an
-#   empty commit);
+#   empty commit), unless FORCE is true: then the review is written again
+#   and post-review.sh edits that review in place;
 # - the bot already posted MAX_REVIEWS reviews on the pull request (0: no
-#   limit).
+#   limit). A forced review of an unchanged diff adds no review, so the
+#   limit does not stop it.
 #
 # Env: GH_TOKEN (pull-requests: read), REPO, PR, HEAD_SHA, OUT_DIR,
-#      MAX_BYTES, SETTLE, MAX_REVIEWS, BOT_LOGIN.
+#      MAX_BYTES, SETTLE, MAX_REVIEWS, BOT_LOGIN, FORCE (default false).
 set -euo pipefail
 
 : "${GH_TOKEN:?}" "${REPO:?}" "${PR:?}" "${HEAD_SHA:?}" "${OUT_DIR:?}" "${MAX_BYTES:?}" "${BOT_LOGIN:?}"
@@ -88,6 +90,7 @@ done
 mine="$(jq --arg login "$BOT_LOGIN" --arg m "$MARKER" \
   '[.[] | select(.user.login == $login and ((.body // "") | startswith($m)))]' <<<"$reviews")"
 if jq -e --arg tag "<!-- openagentd-diff: $hash -->" 'length > 0 and (.[-1].body | contains($tag))' <<<"$mine" >/dev/null; then
+  [ "${FORCE:-false}" != true ] || exit 0
   skip "the diff is unchanged since the last review."
 fi
 count="$(jq length <<<"$mine")"

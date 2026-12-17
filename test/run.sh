@@ -139,6 +139,26 @@ diffrun env MAX_REVIEWS=2
 grep -q 'already has 2 reviews' "$tmp/log" || fail "max-reviews not applied"
 edit '.diff = "diff --git a/x b/x\n+hello\n"'
 
+# force: an unchanged diff is reviewed again, past max-reviews, and the
+# bot's latest review is edited, even from a later commit (an empty one);
+# a forced review of a new diff is a new review.
+diffrun env FORCE=true MAX_REVIEWS=2
+! grep -q 'skip=true' "$GITHUB_OUTPUT" || fail "forced review of an unchanged diff skipped"
+diffrun env FORCE=false
+grep -q 'unchanged since the last review' "$tmp/log" || fail "force=false reviewed an unchanged diff"
+echo "Forced review." >"$out/review.md"
+edit '.updated = []'
+FORCE=true HEAD_SHA=sha3 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
+jq -e '(.reviews | length == 103) and .updated == [1102] and (.reviews[102] | .commit_id == "sha2" and (.body | contains("Forced review.")))
+  and (.reviews[102].body | contains("<!-- openagentd-diff: "))' "$state" >/dev/null || fail "forced same-diff review not edited in place"
+cp "$out/diff.sha256" "$tmp/sha.bak"
+echo 0000 >"$out/diff.sha256"
+echo "Forced new diff." >"$out/review.md"
+FORCE=true HEAD_SHA=sha4 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
+jq -e '(.reviews | length == 104) and .updated == [1102] and (.reviews[103] | .commit_id == "sha4" and (.body | contains("Forced new diff.")))' \
+  "$state" >/dev/null || fail "forced review of a new diff did not post a new review"
+mv "$tmp/sha.bak" "$out/diff.sha256"
+
 # The github-token fallback posts as github-actions[bot]; a token without
 # pull-requests: write gets an error that says so.
 edit '.login = "github-actions[bot]" | .review_status = 403'

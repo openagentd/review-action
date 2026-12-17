@@ -2,13 +2,15 @@
 # Posts the review as a comment-only pull request review (never an
 # approval), attached to the commit whose diff was read, and writes tokens
 # and cost to the job summary. One review per commit: a re-run on the same
-# commit edits it, and GitHub marks reviews of older commits outdated. The
-# bot's issue comment from earlier versions is deleted once the review is up.
+# commit edits it, and GitHub marks reviews of older commits outdated. With
+# FORCE=true, a review of the same diff as the bot's latest review edits
+# that review too. The bot's issue comment from earlier versions is deleted
+# once the review is up.
 #
 # Env: REPO (owner/name), PR (number), HEAD_SHA (the reviewed commit),
 #      OUT_DIR (holds review.md and result.json, or too-large), MODEL,
 #      SHOW_MODEL (default true; false leaves the model out of the review
-#      and the summary), and what bot-token.sh reads.
+#      and the summary), FORCE (default false), and what bot-token.sh reads.
 set -euo pipefail
 
 : "${REPO:?}" "${PR:?}" "${HEAD_SHA:?}" "${OUT_DIR:?}" "${MODEL:?}"
@@ -83,9 +85,12 @@ body="$(jq -n --arg marker "$MARKER" --arg tag "$tag" --arg model "$MODEL" --arg
 
 # The marker alone is not proof: anyone can write it. Only the bot's own
 # reviews and comments are edited or deleted.
-existing="$(api_all "$API/repos/$REPO/pulls/$PR/reviews" |
-  jq -r --arg m "$MARKER" --arg login "$BOT_LOGIN" --arg sha "$HEAD_SHA" \
-    '[.[] | select(.user.login == $login and .commit_id == $sha and ((.body // "") | startswith($m)))][0].id // empty')"
+mine="$(api_all "$API/repos/$REPO/pulls/$PR/reviews" | jq --arg m "$MARKER" --arg login "$BOT_LOGIN" \
+  '[.[] | select(.user.login == $login and ((.body // "") | startswith($m)))]')"
+existing="$(jq -r --arg sha "$HEAD_SHA" '[.[] | select(.commit_id == $sha)][0].id // empty' <<<"$mine")"
+if [ -z "$existing" ] && [ "${FORCE:-false}" = true ] && [ -n "$tag" ]; then
+  existing="$(jq -r --arg tag "$tag" 'if length > 0 and (.[-1].body | contains($tag)) then .[-1].id else empty end' <<<"$mine")"
+fi
 
 if [ -n "$existing" ]; then
   write PUT "$API/repos/$REPO/pulls/$PR/reviews/$existing" "$(jq -n --argjson b "$body" '{body: $b}')"
