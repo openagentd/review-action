@@ -13,7 +13,7 @@ inputs:
     description: 'Provider settings as NAME=value lines, from a secret; only agentd gets them. A line AWS_ROLE_ARN=<role> gets temporary AWS credentials for that role with the job''s OIDC token (needs `id-token: write`).'
     default: ""
   show-model:
-    description: Name the model in the comment, the run summary and the log. With false, none of them name the model or provider; pass the model from a secret too.
+    description: Name the model in the review, the run summary and the log. With false, none of them name the model or provider; pass the model from a secret too.
     default: "true"
   fork-reviews:
     description: 'Which fork pull requests a pull_request_target run reviews: trusted (authors who are members, collaborators or earlier contributors, or PRs labelled openagentd-review), all, or off.'
@@ -25,7 +25,7 @@ inputs:
     description: Longest a review may run (for example 90s, 10m).
     default: 10m
   max-diff-bytes:
-    description: Larger diffs are not reviewed; the comment says so.
+    description: Larger diffs are not reviewed; the review says so.
     default: "200000"
   agentd-version:
     description: The agentd release that runs the review.
@@ -62,12 +62,13 @@ runs:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         OUT_DIR: ${{ runner.temp }}/openagentd-review
         MAX_BYTES: ${{ inputs.max-diff-bytes }}
       run: bash "$GITHUB_ACTION_PATH/scripts/get-diff.sh"
 
     - name: Install agentd
-      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.stale != 'true' && steps.diff.outputs.too-large != 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.agentd-version }}
@@ -77,7 +78,7 @@ runs:
         echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
     - name: Review
-      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.stale != 'true' && steps.diff.outputs.too-large != 'true'
       shell: bash
       env:
         MODEL: ${{ inputs.model }}
@@ -90,13 +91,14 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/scripts/run-review.sh"
 
     - name: Post the review
-      if: steps.check.outputs.skip != 'true'
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.stale != 'true'
       shell: bash
       env:
         GITHUB_TOKEN_INPUT: ${{ inputs.github-token }}
         TOKEN_SERVICE: ${{ inputs.token-service }}
         REPO: ${{ github.repository }}
         PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         MODEL: ${{ inputs.model }}
         SHOW_MODEL: ${{ inputs.show-model }}
         OUT_DIR: ${{ runner.temp }}/openagentd-review

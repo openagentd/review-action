@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the action's scripts against test/mock_github.py: the diff fetch,
-# the bot token trade, and posting then updating one comment. With AGENTD
-# and STUB_MODEL set, also runs a review with agentd against a stub model
-# and checks a tool call in the diff is refused.
+# the bot token trade, and posting and updating comment-only reviews. With
+# AGENTD and STUB_MODEL set, also runs a review with agentd against a stub
+# model and checks a tool call in the diff is refused.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +18,7 @@ for _ in $(seq 50); do curl -s "http://127.0.0.1:$port/" >/dev/null && break; sl
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 edit() { jq "$1" "$state" >"$state.new" && mv "$state.new" "$state"; }
-export GITHUB_API_URL="http://127.0.0.1:$port" REPO=o/r PR=7 MODEL=provider:model
+export GITHUB_API_URL="http://127.0.0.1:$port" REPO=o/r PR=7 MODEL=provider:model HEAD_SHA=sha1
 export GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary"
 export ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$port/oidc?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN=req
 export TOKEN_SERVICE="http://127.0.0.1:$port/token"
@@ -67,6 +67,11 @@ edit '.diff_status = 406'
 GH_TOKEN=t OUT_DIR="$tmp/c" MAX_BYTES=1000 bash "$scripts/get-diff.sh" >/dev/null
 grep -q 'does not serve' "$tmp/c/too-large" || fail "406 not handled"
 grep -q 'too-large=true' "$GITHUB_OUTPUT" || fail "too-large output missing"
+edit 'del(.diff_status)'
+! grep -q 'stale=true' "$GITHUB_OUTPUT" || fail "current head marked stale"
+HEAD_SHA=old GH_TOKEN=t OUT_DIR="$tmp/d" MAX_BYTES=1000 bash "$scripts/get-diff.sh" >"$tmp/log"
+grep -q 'stale=true' "$GITHUB_OUTPUT" || fail "a moved head not marked stale"
+grep -q 'moved past old' "$tmp/log" || fail "no stale notice"
 
 # The bot token: the OIDC token is requested for the openagentd audience and
 # sent to the service; the returned token is masked.
@@ -81,30 +86,52 @@ grep -q 'apps/openagentd' "$tmp/err" || fail "no install hint"
 [ "$(GITHUB_TOKEN_INPUT=gt bash "$scripts/bot-token.sh")" = gt ] || fail "github-token input ignored"
 edit '.service_status = 200 | .service_body = {"token": "ghs_bot"}'
 
-# Posting: one comment, then the same comment updated. A look-alike comment
-# from someone else is left alone.
+# Posting: a comment-only review on the reviewed commit, edited by a re-run
+# on the same commit, and a second review for a new commit. The bot's old
+# issue comment is deleted; look-alikes from someone else are left alone.
+# 100 reviews from others push the bot's onto page 2.
 echo "First review." >"$out/review.md"
 echo '{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"estimated_cost_usd":0.012345}}' >"$out/result.json"
-edit '.comments = [{"id": 1, "user": {"login": "mallory"}, "body": "<!-- openagentd-review -->\nfake"}]'
+edit '.comments = [{"id": 1, "user": {"login": "mallory"}, "body": "<!-- openagentd-review -->\nfake"},
+  {"id": 2, "user": {"login": "openagentd[bot]"}, "body": "<!-- openagentd-review -->\nold"}]
+  | .reviews = ([range(100) | {"id": ., "user": {"login": "alice"}, "body": "ok", "commit_id": "sha1"}]
+    + [{"id": 100, "user": {"login": "mallory"}, "body": "<!-- openagentd-review -->\nfake", "commit_id": "sha1"}])'
 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
-jq -e '.comments | length == 2' "$state" >/dev/null || fail "comment not created"
-jq -e '.comments[0].body == "<!-- openagentd-review -->\nfake"' "$state" >/dev/null || fail "other's comment changed"
+jq -e '(.reviews | length == 102) and (.reviews[101] | .event == "COMMENT" and .commit_id == "sha1" and (.body | contains("First review.")))' \
+  "$state" >/dev/null || fail "review not created"
+jq -e '.deleted == [2] and .comments == [{"id": 1, "user": {"login": "mallory"}, "body": "<!-- openagentd-review -->\nfake"}]' \
+  "$state" >/dev/null || fail "old comment not deleted, or another's touched"
 jq -e '.auth_seen[-1] == "Bearer ghs_bot"' "$state" >/dev/null || fail "not posted with the bot token"
 echo "Second review." >"$out/review.md"
 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
-jq -e '(.comments | length == 2) and (.comments[1].body | contains("Second review.")) and .patched == [101]' "$state" >/dev/null ||
-  fail "comment not updated in place"
+jq -e '(.reviews | length == 102) and (.reviews[101].body | contains("Second review.")) and .updated == [1101]' "$state" >/dev/null ||
+  fail "same-commit review not updated"
+jq -e '.reviews[100].body == "<!-- openagentd-review -->\nfake"' "$state" >/dev/null || fail "another's review changed"
 grep -q '0.0123' "$GITHUB_STEP_SUMMARY" || fail "cost not in summary"
-OUT_DIR="$tmp/b" bash "$scripts/post-review.sh" 2>/dev/null
-jq -e '.comments[1].body | contains("Not reviewed: The diff is")' "$state" >/dev/null || fail "too-large note not posted"
+echo "Third review." >"$out/review.md"
+HEAD_SHA=sha2 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
+jq -e '(.reviews | length == 103) and (.reviews[102] | .commit_id == "sha2" and (.body | contains("Third review.")))
+  and (.reviews[101].body | contains("Second review."))' "$state" >/dev/null || fail "new commit did not get its own review"
+HEAD_SHA=sha2 OUT_DIR="$tmp/b" bash "$scripts/post-review.sh" 2>/dev/null
+jq -e '.reviews[102].body | contains("Not reviewed: The diff is")' "$state" >/dev/null || fail "too-large note not posted"
 
-# Hidden model: neither the comment nor the summary names it.
+# Hidden model: neither the review nor the summary names it.
 : >"$GITHUB_STEP_SUMMARY"
-MODEL=secretprov:secret-model SHOW_MODEL=false OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
-jq -e '.comments[1].body | (contains("secret") | not) and contains("<sub><a href=\"https://openagentd.dev\"><img src=\"https://openagentd.dev/apple-touch-icon.png\"") and contains("Reviewed by [OpenAgentd](https://openagentd.dev). Updated")' "$state" >/dev/null ||
+MODEL=secretprov:secret-model SHOW_MODEL=false HEAD_SHA=sha2 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
+jq -e '.reviews[102].body | (contains("secret") | not) and contains("<sub><a href=\"https://openagentd.dev\"><img src=\"https://openagentd.dev/apple-touch-icon.png\"") and endswith("Reviewed by [OpenAgentd](https://openagentd.dev).</sub>")' "$state" >/dev/null ||
   fail "hidden model in the comment"
 ! grep -q secret "$GITHUB_STEP_SUMMARY" || fail "hidden model in the summary"
 grep -q '| 10 | 5 | 15 |' "$GITHUB_STEP_SUMMARY" || fail "usage missing from the hidden-model summary"
+
+# The github-token fallback posts as github-actions[bot]; a token without
+# pull-requests: write gets an error that says so.
+edit '.login = "github-actions[bot]" | .review_status = 403'
+if GITHUB_TOKEN_INPUT=gt OUT_DIR="$out" bash "$scripts/post-review.sh" 2>"$tmp/err" >/dev/null; then fail "refused review not reported"; fi
+grep -q "HTTP 403.*pull-requests: write" "$tmp/err" || fail "no permission hint"
+edit 'del(.review_status)'
+GITHUB_TOKEN_INPUT=gt OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
+jq -e '(.reviews[-1].user.login == "github-actions[bot]") and .auth_seen[-1] == "Bearer gt"' "$state" >/dev/null ||
+  fail "fallback token not used"
 
 # Credentials: only agentd gets them; AWS_ROLE_ARN is traded at STS for
 # temporary keys; names that change agentd or the runner are refused.

@@ -1,9 +1,10 @@
 # OpenAgentd review
 
 Reviews each pull request with [OpenAgentd](https://openagentd.dev) and
-posts the review as **openagentd[bot]**, as one comment that each new push
-updates. The model runs in your workflow, on your provider key; you pay
-your provider, nobody else.
+posts it as **openagentd[bot]**: a comment-only pull request review (never
+an approval), one per pushed commit, so the bot is listed under Reviewers
+and GitHub marks reviews of older commits outdated. The model runs in your
+workflow, on your provider key; you pay your provider, nobody else.
 
 ## Setup
 
@@ -83,7 +84,7 @@ model budget, so `fork-reviews` decides which ones run:
 ### Keep the provider and model private
 
 Pass both from secrets and set `show-model: false`. The workflow file then
-names no provider, and the comment, the run summary, the log and the usage
+names no provider, and the review, the run summary, the log and the usage
 artifact name neither the model nor the provider.
 
 ```yaml
@@ -141,11 +142,11 @@ The review then posts as github-actions[bot].
 |---|---|---|
 | `model` | (required) | `<provider>:<model>` |
 | `credentials` | | Provider variables as `NAME=value` lines, from a secret; `AWS_ROLE_ARN` gets temporary AWS credentials |
-| `show-model` | `true` | `false` names no model or provider in the comment, summary, log or artifact |
+| `show-model` | `true` | `false` names no model or provider in the review, summary, log or artifact |
 | `fork-reviews` | `trusted` | Which fork pull requests a `pull_request_target` run reviews: `trusted`, `all` or `off` |
 | `instructions` | | Extra review instructions for this repository |
 | `timeout` | `10m` | Longest a review may run |
-| `max-diff-bytes` | `200000` | Larger diffs are not reviewed; the comment says so |
+| `max-diff-bytes` | `200000` | Larger diffs are not reviewed; the review says so |
 | `agentd-version` | `4.1.0` | The agentd release that runs the review |
 | `github-token` | | Post with this token instead of as openagentd[bot] |
 

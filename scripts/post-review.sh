@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Posts the review on the pull request as one comment, updated in place on
-# later pushes, and writes tokens and cost to the job summary.
+# Posts the review as a comment-only pull request review (never an
+# approval), attached to the commit whose diff was read, and writes tokens
+# and cost to the job summary. One review per commit: a re-run on the same
+# commit edits it, and GitHub marks reviews of older commits outdated. The
+# bot's issue comment from earlier versions is deleted once the review is up.
 #
-# Env: REPO (owner/name), PR (number), OUT_DIR (holds review.md and
-#      result.json, or too-large), MODEL, SHOW_MODEL (default true; false
-#      leaves the model out of the comment and the summary), and what
-#      bot-token.sh reads.
+# Env: REPO (owner/name), PR (number), HEAD_SHA (the reviewed commit),
+#      OUT_DIR (holds review.md and result.json, or too-large), MODEL,
+#      SHOW_MODEL (default true; false leaves the model out of the review
+#      and the summary), and what bot-token.sh reads.
 set -euo pipefail
 
-: "${REPO:?}" "${PR:?}" "${OUT_DIR:?}" "${MODEL:?}"
+: "${REPO:?}" "${PR:?}" "${HEAD_SHA:?}" "${OUT_DIR:?}" "${MODEL:?}"
 [ "${SHOW_MODEL:-true}" != false ] || MODEL=""
 API="${GITHUB_API_URL:-https://api.github.com}"
 MARKER="<!-- openagentd-review -->"
@@ -20,6 +23,41 @@ TOKEN="$(bash "$here/bot-token.sh")"
 api() {
   curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+# Like api, but prints the HTTP status and leaves the response in $1.
+api_code() {
+  local out="$1"
+  shift
+  curl -sS --retry 3 -o "$out" -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" \
+    -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+# Every page of a list endpoint, as one JSON array.
+api_all() {
+  local page=1 out="[]" got
+  while :; do
+    got="$(api "$1?per_page=100&page=$page")"
+    out="$(jq -s 'add' <(printf '%s' "$out") <(printf '%s' "$got"))"
+    [ "$(jq length <<<"$got")" -eq 100 ] || break
+    page=$((page + 1))
+  done
+  printf '%s' "$out"
+}
+
+# A write whose refusal is explained, not just curl's status line.
+write() {
+  local method="$1" url="$2" data="$3" resp code
+  resp="$(mktemp)"
+  code="$(api_code "$resp" -X "$method" "$url" -d "$data")"
+  case "$code" in
+    2??) rm -f "$resp" ;;
+    *)
+      echo "::error::GitHub refused to post the review (HTTP $code: $(jq -r '.message // empty' "$resp" 2>/dev/null)). With github-token, the workflow needs 'pull-requests: write'." >&2
+      rm -f "$resp"
+      exit 1
+      ;;
+  esac
 }
 
 if [ -f "$OUT_DIR/too-large" ]; then
@@ -35,20 +73,27 @@ fi
 # follows the OS colour scheme, not GitHub's theme.
 LOGO='<a href="https://openagentd.dev"><img src="https://openagentd.dev/apple-touch-icon.png" width="14" height="14" alt="OpenAgentd" align="top"></a>'
 body="$(jq -n --arg marker "$MARKER" --arg model "$MODEL" --arg review "$review" --arg logo "$LOGO" '
-  {body: ($marker + "\n" + $review + "\n\n<sub>" + $logo + " Reviewed by [OpenAgentd](https://openagentd.dev)" +
-    (if $model == "" then "" else " with `" + $model + "`" end) + ". Updated on each push.</sub>")}')"
+  $marker + "\n" + $review + "\n\n<sub>" + $logo + " Reviewed by [OpenAgentd](https://openagentd.dev)" +
+    (if $model == "" then "" else " with `" + $model + "`" end) + ".</sub>"')"
 
-# The marker alone is not proof: anyone can write it in a comment. Only a
-# comment from the bot is updated.
-existing="$(api "$API/repos/$REPO/issues/$PR/comments?per_page=100" |
-  jq -r --arg m "$MARKER" --arg login "$BOT_LOGIN" \
-    '[.[] | select(.user.login == $login and (.body | startswith($m)))][0].id // empty')"
+# The marker alone is not proof: anyone can write it. Only the bot's own
+# reviews and comments are edited or deleted.
+existing="$(api_all "$API/repos/$REPO/pulls/$PR/reviews" |
+  jq -r --arg m "$MARKER" --arg login "$BOT_LOGIN" --arg sha "$HEAD_SHA" \
+    '[.[] | select(.user.login == $login and .commit_id == $sha and ((.body // "") | startswith($m)))][0].id // empty')"
 
 if [ -n "$existing" ]; then
-  api -X PATCH "$API/repos/$REPO/issues/comments/$existing" -d "$body" >/dev/null
+  write PUT "$API/repos/$REPO/pulls/$PR/reviews/$existing" "$(jq -n --argjson b "$body" '{body: $b}')"
 else
-  api -X POST "$API/repos/$REPO/issues/$PR/comments" -d "$body" >/dev/null
+  write POST "$API/repos/$REPO/pulls/$PR/reviews" \
+    "$(jq -n --argjson b "$body" --arg sha "$HEAD_SHA" '{body: $b, event: "COMMENT", commit_id: $sha}')"
 fi
+
+api_all "$API/repos/$REPO/issues/$PR/comments" |
+  jq -r --arg m "$MARKER" --arg login "$BOT_LOGIN" '.[] | select(.user.login == $login and (.body | startswith($m))) | .id' |
+  while read -r id; do
+    api -X DELETE "$API/repos/$REPO/issues/comments/$id" >/dev/null || echo "::warning::Could not delete the earlier review comment $id."
+  done
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$OUT_DIR/result.json" ]; then
   jq -r --arg model "$MODEL" '
