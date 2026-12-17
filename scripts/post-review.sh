@@ -30,8 +30,12 @@ else
   echo "::error::The review is empty; see the Review step." >&2
   exit 1
 fi
-body="$(jq -n --arg marker "$MARKER" --arg model "$MODEL" --arg review "$review" '
-  {body: ($marker + "\n" + $review + "\n\n<sub>Reviewed by [OpenAgentd](https://openagentd.dev)" +
+# The opaque touch icon reads on GitHub's light and dark themes. The
+# favicon PNG has a transparent "A" that vanishes on dark, and favicon.svg
+# follows the OS colour scheme, not GitHub's theme.
+LOGO='<a href="https://openagentd.dev"><img src="https://openagentd.dev/apple-touch-icon.png" width="14" height="14" alt="OpenAgentd" align="top"></a>'
+body="$(jq -n --arg marker "$MARKER" --arg model "$MODEL" --arg review "$review" --arg logo "$LOGO" '
+  {body: ($marker + "\n" + $review + "\n\n<sub>" + $logo + " Reviewed by [OpenAgentd](https://openagentd.dev)" +
     (if $model == "" then "" else " with `" + $model + "`" end) + ". Updated on each push.</sub>")}')"
 
 # The marker alone is not proof: anyone can write it in a comment. Only a
