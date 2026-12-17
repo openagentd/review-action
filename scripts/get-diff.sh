@@ -2,7 +2,8 @@
 # Fetches the pull request's diff through the API, so the PR's files are
 # never checked out, and decides whether it is worth a model call. Writes
 # OUT_DIR/pr.diff and OUT_DIR/diff.sha256, or OUT_DIR/too-large and the
-# step output too-large=true when GitHub or MAX_BYTES refuses it.
+# step output too-large=true when GitHub or MAX_BYTES refuses it, and the
+# title and description (cut to DESCRIPTION_BYTES) to OUT_DIR/pr.md.
 #
 # Each review costs model tokens, so the step output skip=true stops the
 # run when:
@@ -73,8 +74,12 @@ case "$code" in
 esac
 
 # Read after the diff: if the head still matches, the diff is that commit's.
-head="$(api "$API/repos/$REPO/pulls/$PR" | jq -r '.head.sha')"
+pr="$(api "$API/repos/$REPO/pulls/$PR")"
+head="$(jq -r '.head.sha' <<<"$pr")"
 [ "$head" = "$HEAD_SHA" ] || skip "the pull request moved past ${HEAD_SHA:0:7}; the newer push is reviewed by its own run."
+DESCRIPTION_BYTES=8000
+jq -r '"Title: \(.title // "")\n\n\((.body // "") | if test("\\S") then . else "(no description)" end)"' <<<"$pr" |
+  head -c "$DESCRIPTION_BYTES" >"$OUT_DIR/pr.md"
 [ ! -f "$OUT_DIR/too-large" ] || exit 0
 
 hash="$( (sha256sum 2>/dev/null || shasum -a 256) <"$OUT_DIR/pr.diff" | cut -d' ' -f1)"

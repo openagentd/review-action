@@ -5,7 +5,8 @@ token service and AWS STS, for test/run.sh. Nothing reaches GitHub or AWS.
     mock_github.py PORT STATE_FILE
 
 STATE_FILE is JSON the test edits between runs: `diff_status`, `diff`,
-`head_sha`, `service_status`, `service_body`, `sts_error`, `review_status`.
+`head_sha`, `title`, `body`, `service_status`, `service_body`, `sts_error`,
+`review_status`.
 Comments and reviews it holds and the requests it saw are written back to
 it. Lists are served 100 per page.
 """
@@ -57,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             save(s)
             return self.reply(200, {"value": "oidc-jwt"})
         if path == "/repos/o/r/pulls/7" and "diff" not in self.headers.get("Accept", ""):
-            return self.reply(200, {"head": {"sha": s.get("head_sha", "sha1")}})
+            return self.reply(200, {"head": {"sha": s.get("head_sha", "sha1")}, "title": s.get("title", "Add x"), "body": s.get("body")})
         if path == "/repos/o/r/pulls/7":
             if s.get("diff_status", 200) != 200:
                 return self.reply(s["diff_status"], {"message": "no"})

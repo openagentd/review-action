@@ -45,9 +45,9 @@ Each review opens with a verdict (**Ready to merge**, **Changes needed** or
 **Needs a decision**) and a count of findings, then a short summary of the
 change. Findings are grouped as **Must fix** and **Should fix**, with nits
 collapsed; each gives the file and line, the problem and a fix. The verdict
-is advice: the review is always posted as a comment. Its footer says the
-review read only the diff and ran no tests or CI. Use `instructions` to add
-your repository's own rules.
+is advice: the review is always posted as a comment. Its footer says
+whether the review read the base branch or only the diff, and that it ran
+no tests or CI. Use `instructions` to add your repository's own rules.
 
 ### Cost
 
@@ -198,17 +198,31 @@ The review then posts as github-actions[bot].
 | `settle-seconds` | `60` | Wait before reviewing, so a burst of pushes costs one review; `0` starts at once |
 | `max-reviews` | `10` | Most reviews on one pull request; `0` for no limit |
 | `force` | `false` | Review even if the diff is unchanged, editing the bot's last review; see [Review again](#review-again) |
+| `read-code` | `true` | Let the reviewer read the base branch's files; see [What the reviewer can do](#what-the-reviewer-can-do) |
 | `agentd-version` | `4.1.0` | The agentd release that runs the review |
 | `github-token` | | Post with this token instead of as openagentd[bot] |
 
 ## What the reviewer can do
 
-Only read the diff and write text. The diff comes from the API, so the
-pull request's files are never checked out, and the agent runs in an empty
-folder with every tool refused: no shell, no file access, no web. Text in
-the diff is treated as data. Pull requests from forks are skipped, because
-GitHub gives their `pull_request` workflows no secrets; see [Review pull
-requests from forks](#review-pull-requests-from-forks).
+Read the pull request's title, description and diff, and write text. The
+reviewer also checks that the title and description match the change. The
+diff comes from the API, so the pull request's own files are never checked
+out. Text from the pull request is treated as data.
+
+With `read-code` (on by default), the reviewer can also read the repository
+as it was at the pull request's base commit: the callers of what changed,
+its types and tests, and your AGENTS.md. Those files were merged by your
+maintainers; the action removes `.git` and the repository's own agent
+profiles and MCP servers from the copy. The agent then holds one tool,
+`read`, and agentd refuses any path outside that copy, so it cannot reach
+the provider key or the runner's files. It has no shell and no web. This
+needs an agentd release that can hold reads to the copy; with an older one
+the review reads the diff alone, and the run's log says so. A review's
+footer says which it read.
+
+Pull requests from forks are skipped, because GitHub gives their
+`pull_request` workflows no secrets; see [Review pull requests from
+forks](#review-pull-requests-from-forks).
 
 openagentd[bot]'s token comes from `github.openagentd.dev`, which checks
 GitHub's signed proof that the request comes from a `pull_request` or

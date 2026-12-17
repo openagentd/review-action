@@ -77,11 +77,14 @@ LOGO='<a href="https://openagentd.dev"><img src="https://openagentd.dev/apple-to
 # The diff's hash lets get-diff.sh skip a model call when nothing changed.
 tag=""
 [ ! -s "$OUT_DIR/diff.sha256" ] || tag="<!-- openagentd-diff: $(cat "$OUT_DIR/diff.sha256") -->"
-body="$(jq -n --arg marker "$MARKER" --arg tag "$tag" --arg model "$MODEL" --arg review "$review" --arg logo "$LOGO" '
+# run-review.sh leaves read-code when the agent could read the base branch.
+read="the diff only"
+[ ! -f "$OUT_DIR/read-code" ] || read="the diff and the base branch"
+body="$(jq -n --arg marker "$MARKER" --arg tag "$tag" --arg model "$MODEL" --arg review "$review" --arg logo "$LOGO" --arg read "$read" '
   $marker + "\n" + (if $tag == "" then "" else $tag + "\n" end) + $review +
     "\n\n<sub>Reviewed by " + $logo + " [OpenAgentd](https://openagentd.dev)" +
     (if $model == "" then "" else " with `" + $model + "`" end) +
-    " from the diff only; tests and CI not run.</sub>"')"
+    " from " + $read + "; tests and CI not run.</sub>"')"
 
 # The marker alone is not proof: anyone can write it. Only the bot's own
 # reviews and comments are edited or deleted.

@@ -36,6 +36,9 @@ inputs:
   force:
     description: Review even if the diff is unchanged since the bot's last review, and edit that review instead of posting another.
     default: "false"
+  read-code:
+    description: 'Let the reviewer read the base branch''s files (callers, types, tests, AGENTS.md), never the pull request''s own. Needs `contents: read`, and an agentd that keeps file reads inside that folder; with an older agentd the review reads the diff alone. false to review from the diff alone.'
+    default: "true"
   agentd-version:
     description: The agentd release that runs the review.
     default: "4.1.0"
@@ -90,6 +93,16 @@ runs:
           sh -s -- --cli --version "$VERSION"
         echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
+    - name: Get the base branch
+      if: inputs.read-code == 'true' && steps.check.outputs.skip != 'true' && steps.diff.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        BASE_DIR: ${{ runner.temp }}/openagentd-base
+      run: bash "$GITHUB_ACTION_PATH/scripts/get-base.sh"
+
     - name: Review
       if: steps.check.outputs.skip != 'true' && steps.diff.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
       shell: bash
@@ -101,6 +114,7 @@ runs:
         EXTRA_PROMPT: ${{ inputs.instructions }}
         DIFF_FILE: ${{ runner.temp }}/openagentd-review/pr.diff
         OUT_DIR: ${{ runner.temp }}/openagentd-review
+        BASE_DIR: ${{ inputs.read-code == 'true' && format('{0}/openagentd-base', runner.temp) || '' }}
       run: bash "$GITHUB_ACTION_PATH/scripts/run-review.sh"
 
     - name: Post the review
