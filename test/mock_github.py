@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """A local stand-in for the GitHub API, the Actions OIDC endpoint and the
-token service, for test/run.sh. Nothing reaches GitHub.
+token service and AWS STS, for test/run.sh. Nothing reaches GitHub or AWS.
 
     mock_github.py PORT STATE_FILE
 
 STATE_FILE is JSON the test edits between runs: `diff_status`, `diff`,
-`service_status`, `service_body`. Comments it holds and the requests it saw
-are written back to it.
+`service_status`, `service_body`, `sts_error`. Comments it holds and the
+requests it saw are written back to it.
 """
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs
 
 PORT, STATE = int(sys.argv[1]), sys.argv[2]
 
@@ -60,6 +61,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         s = load()
+        if self.path == "/sts":
+            n = int(self.headers.get("Content-Length") or 0)
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode()).items()}
+            s.setdefault("sts_requests", []).append(form)
+            save(s)
+            ns = "https://sts.amazonaws.com/doc/2011-06-15/"
+            if s.get("sts_error"):
+                xml = f'<ErrorResponse xmlns="{ns}"><Error><Code>{s["sts_error"]}</Code><Message>Not authorized for arn:aws:iam::123456789012:role/x</Message></Error></ErrorResponse>'
+                return self.reply(403, xml.encode(), "text/xml")
+            xml = (f'<AssumeRoleWithWebIdentityResponse xmlns="{ns}"><AssumeRoleWithWebIdentityResult><Credentials>'
+                   "<AccessKeyId>ASIAMOCK</AccessKeyId><SecretAccessKey>secretmock</SecretAccessKey>"
+                   "<SessionToken>sessionmock</SessionToken></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>")
+            return self.reply(200, xml.encode(), "text/xml")
         if self.path == "/token":
             s.setdefault("service_auth", []).append(self.headers.get("Authorization"))
             save(s)

@@ -5,15 +5,58 @@
 # The agent runs with every tool refused, in an empty workspace, from a
 # throwaway config: it sees only the diff in its prompt and can only write
 # text. The PR's files are never on disk, so its AGENTS.md or agent profiles
-# cannot reach the agent. The model key is the only secret in its environment.
+# cannot reach the agent. The model key is the only secret in its environment:
+# either from the step's env, or from CREDENTIALS (NAME=value lines), which
+# only the agentd process gets. A CREDENTIALS line AWS_ROLE_ARN=… is traded
+# for temporary AWS credentials of that role (aws-role.sh).
+#
+# With SHOW_MODEL=false the log and result.json name neither the model nor
+# the provider: agentd's own output, which can name both, is kept back.
 #
 # Env: MODEL, DIFF_FILE, OUT_DIR, TIMEOUT (e.g. 10m), EXTRA_PROMPT (optional),
-#      AGENTD (path to agentd, default `agentd`), plus the provider's key.
+#      CREDENTIALS (optional), SHOW_MODEL (default true), AGENTD (path to
+#      agentd, default `agentd`), plus the provider's key.
 set -euo pipefail
 
 : "${MODEL:?}" "${DIFF_FILE:?}" "${OUT_DIR:?}"
 TIMEOUT="${TIMEOUT:-10m}"
 AGENTD="${AGENTD:-agentd}"
+SHOW_MODEL="${SHOW_MODEL:-true}"
+here="$(dirname "$0")"
+
+if [ "$SHOW_MODEL" = false ]; then
+  echo "::add-mask::$MODEL"
+  echo "::add-mask::${MODEL%%:*}"
+fi
+
+# NAME=value lines; names that would change how agentd or the runner
+# behaves are refused, so the secret can only carry provider settings.
+extra=()
+role_arn=""
+while IFS= read -r line || [ -n "$line" ]; do
+  line="${line%$'\r'}"
+  case "$line" in "" | "#"*) continue ;; esac
+  name="${line%%=*}"
+  if [ "$name" = "$line" ] || ! [[ "$name" =~ ^[A-Z_][A-Z0-9_]*$ ]]; then
+    echo "::error::credentials: each line must be NAME=value." >&2
+    exit 1
+  fi
+  case "$name" in
+    PATH | HOME | SHELL | TMPDIR | LD_* | DYLD_* | OPENAGENTD_* | GITHUB_* | ACTIONS_* | RUNNER_*)
+      echo "::error::credentials: $name is not allowed." >&2
+      exit 1
+      ;;
+    AWS_ROLE_ARN) role_arn="${line#*=}" ;;
+    *) extra+=("$line") ;;
+  esac
+done <<<"${CREDENTIALS:-}"
+if [ -n "$role_arn" ]; then
+  aws="$(ROLE_ARN="$role_arn" bash "$here/aws-role.sh")"
+  while IFS= read -r line; do extra+=("$line"); done <<<"$aws"
+  # agentd counts Bedrock as connected only with a profile or a bearer
+  # token; its `default` profile reads these keys from the environment.
+  [[ " ${extra[*]} " == *" AWS_BEDROCK_PROFILE="* ]] || extra+=("AWS_BEDROCK_PROFILE=default")
+fi
 
 home="$(mktemp -d)"
 workspace="$home/workspace"
@@ -61,11 +104,26 @@ $EXTRA_PROMPT"
 fi
 
 status=0
-env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_TOKEN \
-  -u ACTIONS_RESULTS_URL -u GITHUB_TOKEN -u GH_TOKEN \
-  OPENAGENTD_CONFIG_DIR="$config" OPENAGENTD_DATA_DIR="$home/data" HOME="$home" \
-  "$AGENTD" run -C "$workspace" --model "$MODEL" --ephemeral --timeout "$TIMEOUT" \
-  --output result -o "$OUT_DIR/review.md" "$prompt" <"$DIFF_FILE" >"$OUT_DIR/result.json" || status=$?
+log="$home/agentd.log"
+# A subshell, so the credentials are exported to agentd alone and never
+# appear in a process's arguments.
+(
+  unset ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_RUNTIME_TOKEN \
+    ACTIONS_RESULTS_URL GITHUB_TOKEN GH_TOKEN CREDENTIALS
+  [ "${#extra[@]}" -eq 0 ] || export "${extra[@]}"
+  export OPENAGENTD_CONFIG_DIR="$config" OPENAGENTD_DATA_DIR="$home/data" HOME="$home"
+  exec "$AGENTD" run -C "$workspace" --model "$MODEL" --ephemeral --timeout "$TIMEOUT" \
+    --output result -o "$OUT_DIR/review.md" "$prompt" <"$DIFF_FILE" >"$OUT_DIR/result.json" 2>"$log"
+) || status=$?
+
+if [ "$SHOW_MODEL" = false ]; then
+  if [ -s "$OUT_DIR/result.json" ]; then
+    jq '{status, usage}' "$OUT_DIR/result.json" >"$OUT_DIR/result.json.new" && mv "$OUT_DIR/result.json.new" "$OUT_DIR/result.json"
+  fi
+  [ "$status" -eq 0 ] || echo "::error::The review failed (agentd exit $status). Its output is hidden because show-model is false; rerun with show-model: true to see it." >&2
+else
+  cat "$log" >&2
+fi
 
 rm -rf "$home"
 exit "$status"

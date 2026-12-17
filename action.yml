@@ -7,8 +7,14 @@ branding:
 
 inputs:
   model:
-    description: The model, as `<provider>:<model>` (for example `openrouter:<model>`). Put the provider's key in the step's `env`.
+    description: The model, as `<provider>:<model>` (for example `openrouter:<model>`). Put the provider's key in the step's `env` or in `credentials`.
     required: true
+  credentials:
+    description: 'Provider settings as NAME=value lines, from a secret; only agentd gets them. A line AWS_ROLE_ARN=<role> gets temporary AWS credentials for that role with the job''s OIDC token (needs `id-token: write`).'
+    default: ""
+  show-model:
+    description: Name the model in the comment, the run summary and the log. With false, none of them name the model or provider; pass the model from a secret too.
+    default: "true"
   instructions:
     description: Extra review instructions for this repository.
     default: ""
@@ -75,6 +81,8 @@ runs:
       shell: bash
       env:
         MODEL: ${{ inputs.model }}
+        CREDENTIALS: ${{ inputs.credentials }}
+        SHOW_MODEL: ${{ inputs.show-model }}
         TIMEOUT: ${{ inputs.timeout }}
         EXTRA_PROMPT: ${{ inputs.instructions }}
         DIFF_FILE: ${{ runner.temp }}/openagentd-review/pr.diff
@@ -90,6 +98,7 @@ runs:
         REPO: ${{ github.repository }}
         PR: ${{ github.event.pull_request.number }}
         MODEL: ${{ inputs.model }}
+        SHOW_MODEL: ${{ inputs.show-model }}
         OUT_DIR: ${{ runner.temp }}/openagentd-review
       run: bash "$GITHUB_ACTION_PATH/scripts/post-review.sh"
 

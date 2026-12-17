@@ -40,6 +40,46 @@ jobs:
 Each run's tokens and estimated cost are in the run's summary and in the
 `openagentd-review-usage` artifact.
 
+### Keep the provider and model private
+
+Pass both from secrets and set `show-model: false`. The workflow file then
+names no provider, and the comment, the run summary, the log and the usage
+artifact name neither the model nor the provider.
+
+```yaml
+      - uses: openagentd/review-action@v1
+        with:
+          model: ${{ secrets.REVIEW_MODEL }}
+          credentials: ${{ secrets.REVIEW_CREDENTIALS }}
+          show-model: false
+```
+
+`REVIEW_CREDENTIALS` holds `NAME=value` lines, the variables your provider
+reads, for example `OPENROUTER_API_KEY=…`. Only agentd gets them. With
+`show-model: false`, a failed review's error is not shown either, because
+it can name the provider; rerun with `true` to see it.
+
+### Amazon Bedrock without a stored key
+
+Put `AWS_ROLE_ARN=arn:aws:iam::<account>:role/<role>` and
+`AWS_BEDROCK_REGION=<region>` in `credentials`. Each run trades the job's
+OIDC token for temporary credentials of that role, valid for an hour. In
+AWS, add the identity provider `token.actions.githubusercontent.com`
+(audience `sts.amazonaws.com`) and let the role be assumed only by your
+repository's pull request workflows:
+
+```json
+"Condition": {
+  "StringEquals": {
+    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+    "token.actions.githubusercontent.com:sub": "repo:<owner>/<repo>:pull_request"
+  }
+}
+```
+
+Give the role only what the review needs: invoking your model, and
+`bedrock:CallWithBearerToken`.
+
 ### Without the App
 
 Skip step 1, set `pull-requests: write` instead of `read` and drop
@@ -51,6 +91,8 @@ The review then posts as github-actions[bot].
 | Input | Default | |
 |---|---|---|
 | `model` | (required) | `<provider>:<model>` |
+| `credentials` | | Provider variables as `NAME=value` lines, from a secret; `AWS_ROLE_ARN` gets temporary AWS credentials |
+| `show-model` | `true` | `false` names no model or provider in the comment, summary, log or artifact |
 | `instructions` | | Extra review instructions for this repository |
 | `timeout` | `10m` | Longest a review may run |
 | `max-diff-bytes` | `200000` | Larger diffs are not reviewed; the comment says so |
