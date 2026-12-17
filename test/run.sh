@@ -118,7 +118,7 @@ jq -e '.reviews[102].body | contains("Not reviewed: The diff is")' "$state" >/de
 # Hidden model: neither the review nor the summary names it.
 : >"$GITHUB_STEP_SUMMARY"
 MODEL=secretprov:secret-model SHOW_MODEL=false HEAD_SHA=sha2 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
-jq -e '.reviews[102].body | (contains("secret") | not) and contains("<sub><a href=\"https://openagentd.dev\"><img src=\"https://openagentd.dev/apple-touch-icon.png\"") and endswith("Reviewed by [OpenAgentd](https://openagentd.dev).</sub>")' "$state" >/dev/null ||
+jq -e '.reviews[102].body | (contains("secret") | not) and contains("<sub>Reviewed by <a href=\"https://openagentd.dev\"><img src=\"https://openagentd.dev/apple-touch-icon.png\"") and endswith("</a> [OpenAgentd](https://openagentd.dev).</sub>")' "$state" >/dev/null ||
   fail "hidden model in the comment"
 ! grep -q secret "$GITHUB_STEP_SUMMARY" || fail "hidden model in the summary"
 grep -q '| 10 | 5 | 15 |' "$GITHUB_STEP_SUMMARY" || fail "usage missing from the hidden-model summary"
