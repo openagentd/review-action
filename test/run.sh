@@ -198,16 +198,20 @@ grep -q 'AWS refused the role (AccessDenied)' "$tmp/err" || fail "STS refusal no
 ! grep -q 123456789012 "$tmp/err" || fail "the AWS account id was printed"
 edit 'del(.sts_error)'
 AGENTD="$fake" MODEL=p:shown-model DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/k" FAKE_PROMPT_OUT="$tmp/prompt" \
-  EXTRA_PROMPT="Check the changelog." bash "$scripts/run-review.sh" 2>"$tmp/err"
+  FAKE_PROFILE_OUT="$tmp/profile" EXTRA_PROMPT="Check the changelog." bash "$scripts/run-review.sh" 2>"$tmp/err"
 grep -q 'provider error from p:shown-model' "$tmp/err" || fail "agentd output hidden with the model shown"
 grep -q '^::stop-commands::' "$tmp/err" || fail "agentd's log not shielded from workflow commands"
-grep -q '^\*\*Verdict: Changes needed\.\*\* 1 must-fix, 2 should-fix\.$' "$tmp/prompt" || fail "prompt does not show the verdict line"
-grep -q 'exactly one of: Ready to merge (nothing blocking), Changes needed' "$tmp/prompt" || fail "prompt does not list the verdicts"
-grep -q 'Must fix only when the diff alone shows it will happen. If it depends on code the diff does not show, it is Should fix' "$tmp/prompt" ||
+head -4 "$tmp/profile" | grep -qx 'name: openagentd' || fail "the review profile does not replace the default one"
+head -5 "$tmp/profile" | grep -qx 'model: "p:shown-model"' || fail "profile names no model, so agentd skips it"
+grep -q '^You review pull requests' "$tmp/profile" || fail "profile does not set the reviewer's role"
+grep -q '^\*\*Verdict: Changes needed\.\*\* 1 must-fix, 2 should-fix\.$' "$tmp/profile" || fail "profile does not show the verdict line"
+grep -q 'exactly one of: Ready to merge (nothing blocking), Changes needed' "$tmp/profile" || fail "profile does not list the verdicts"
+grep -q 'Must fix only when the diff alone shows it will happen. If it depends on code the diff does not show, it is Should fix' "$tmp/profile" ||
   fail "prompt lets unseen code make a must-fix"
 # shellcheck disable=SC2016 # the backticks are literal
-grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/prompt" || fail "backticks lost from the prompt"
-tail -1 "$tmp/prompt" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
+grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/profile" || fail "backticks lost from the profile"
+tail -1 "$tmp/profile" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
+[ "$(cat "$tmp/prompt")" = "Review this pull request. Its unified diff follows." ] || fail "user message carries more than the request"
 
 # The review itself, when an agentd and a stub model are given.
 if [ -n "${AGENTD:-}" ] && [ -n "${STUB_MODEL:-}" ]; then

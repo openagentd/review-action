@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Stands in for `agentd run` in test/run.sh: writes the environment it got
 # to $FAKE_ENV_OUT, its prompt (the last argument) to $FAKE_PROMPT_OUT if
-# set, a review to the -o file, and a result naming the model on stdout,
-# and names the model on stderr as a real error would.
+# set, its default profile (the system prompt's own part) to
+# $FAKE_PROFILE_OUT if set, a review to the -o file, and a result naming the
+# model on stdout, and names the model on stderr as a real error would.
 set -euo pipefail
 [ -z "${FAKE_PROMPT_OUT:-}" ] || printf '%s\n' "${!#}" >"$FAKE_PROMPT_OUT"
+[ -z "${FAKE_PROFILE_OUT:-}" ] || cp "$OPENAGENTD_CONFIG_DIR/agents/openagentd.md" "$FAKE_PROFILE_OUT"
 out="" model=""
 while [ $# -gt 0 ]; do
   case "$1" in
