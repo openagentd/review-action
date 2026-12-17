@@ -64,6 +64,11 @@ beside code anyone can write. The action itself only reads the diff
 through the API. The review is public and a pull request's text can steer
 it, so keep `instructions` free of anything you would not publish.
 
+A public repository may refuse to start `pull_request_target` runs until
+an Actions policy allows them. If the run fails at startup, add a policy
+in the repository's Actions settings that allows only
+`pull_request_target` and only for this workflow file.
+
 Anyone can open a pull request from a fork, and each review spends your
 model budget, so `fork-reviews` decides which ones run:
 
