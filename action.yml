@@ -1,0 +1,102 @@
+name: OpenAgentd review
+description: Review pull requests with OpenAgentd, on your own model key, and post as openagentd[bot].
+author: OpenAgentd
+branding:
+  icon: eye
+  color: orange
+
+inputs:
+  model:
+    description: The model, as `<provider>:<model>` (for example `openrouter:<model>`). Put the provider's key in the step's `env`.
+    required: true
+  instructions:
+    description: Extra review instructions for this repository.
+    default: ""
+  timeout:
+    description: Longest a review may run (for example 90s, 10m).
+    default: 10m
+  max-diff-bytes:
+    description: Larger diffs are not reviewed; the comment says so.
+    default: "200000"
+  agentd-version:
+    description: The agentd release that runs the review.
+    default: "4.1.0"
+  github-token:
+    description: 'Post with this token instead of as openagentd[bot], for example `secrets.GITHUB_TOKEN` (needs `pull-requests: write`). Then the App and `id-token` are not needed.'
+    default: ""
+  token-service:
+    description: Where the workflow's OIDC token is traded for an openagentd[bot] token.
+    default: https://github.openagentd.dev/token
+
+runs:
+  using: composite
+  steps:
+    - name: Check the event
+      id: check
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        BASE_REPO: ${{ github.repository }}
+      run: |
+        if [ "$EVENT" != pull_request ]; then
+          echo "::error::OpenAgentd review runs on the pull_request event only (this run: $EVENT)."
+          exit 1
+        fi
+        if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+          echo "::notice::Skipped: pull requests from forks get no secrets, so there is no model key to review with."
+          echo "skip=true" >>"$GITHUB_OUTPUT"
+        fi
+
+    - name: Get the diff
+      id: diff
+      if: steps.check.outputs.skip != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        OUT_DIR: ${{ runner.temp }}/openagentd-review
+        MAX_BYTES: ${{ inputs.max-diff-bytes }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/get-diff.sh"
+
+    - name: Install agentd
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.agentd-version }}
+      run: |
+        curl -LsSf --retry 3 "https://raw.githubusercontent.com/lthoangg/OpenAgentd/v${VERSION}/install.sh" |
+          sh -s -- --cli --version "$VERSION"
+        echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+
+    - name: Review
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
+      shell: bash
+      env:
+        MODEL: ${{ inputs.model }}
+        TIMEOUT: ${{ inputs.timeout }}
+        EXTRA_PROMPT: ${{ inputs.instructions }}
+        DIFF_FILE: ${{ runner.temp }}/openagentd-review/pr.diff
+        OUT_DIR: ${{ runner.temp }}/openagentd-review
+      run: bash "$GITHUB_ACTION_PATH/scripts/run-review.sh"
+
+    - name: Post the review
+      if: steps.check.outputs.skip != 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN_INPUT: ${{ inputs.github-token }}
+        TOKEN_SERVICE: ${{ inputs.token-service }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        MODEL: ${{ inputs.model }}
+        OUT_DIR: ${{ runner.temp }}/openagentd-review
+      run: bash "$GITHUB_ACTION_PATH/scripts/post-review.sh"
+
+    - name: Keep the usage
+      if: always() && steps.check.outputs.skip != 'true' && hashFiles(format('{0}/openagentd-review/result.json', runner.temp)) != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: openagentd-review-usage
+        path: ${{ runner.temp }}/openagentd-review/result.json
+        retention-days: 30
