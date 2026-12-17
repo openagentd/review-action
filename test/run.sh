@@ -18,7 +18,7 @@ for _ in $(seq 50); do curl -s "http://127.0.0.1:$port/" >/dev/null && break; sl
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 edit() { jq "$1" "$state" >"$state.new" && mv "$state.new" "$state"; }
-export GITHUB_API_URL="http://127.0.0.1:$port" REPO=o/r PR=7 MODEL=provider:model HEAD_SHA=sha1
+export GITHUB_API_URL="http://127.0.0.1:$port" REPO=o/r PR=7 MODEL=provider:model HEAD_SHA=sha1 BOT_LOGIN="openagentd[bot]"
 export GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary"
 export ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$port/oidc?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN=req
 export TOKEN_SERVICE="http://127.0.0.1:$port/token"
@@ -68,10 +68,11 @@ GH_TOKEN=t OUT_DIR="$tmp/c" MAX_BYTES=1000 bash "$scripts/get-diff.sh" >/dev/nul
 grep -q 'does not serve' "$tmp/c/too-large" || fail "406 not handled"
 grep -q 'too-large=true' "$GITHUB_OUTPUT" || fail "too-large output missing"
 edit 'del(.diff_status)'
-! grep -q 'stale=true' "$GITHUB_OUTPUT" || fail "current head marked stale"
+! grep -q 'skip=true' "$GITHUB_OUTPUT" || fail "current head skipped"
 HEAD_SHA=old GH_TOKEN=t OUT_DIR="$tmp/d" MAX_BYTES=1000 bash "$scripts/get-diff.sh" >"$tmp/log"
-grep -q 'stale=true' "$GITHUB_OUTPUT" || fail "a moved head not marked stale"
-grep -q 'moved past old' "$tmp/log" || fail "no stale notice"
+grep -q 'skip=true' "$GITHUB_OUTPUT" || fail "a moved head not skipped"
+grep -q 'moved past old' "$tmp/log" || fail "no moved-head notice"
+if SETTLE=1m GH_TOKEN=t OUT_DIR="$tmp/d" MAX_BYTES=1000 bash "$scripts/get-diff.sh" >"$tmp/log"; then fail "bad settle-seconds accepted"; fi
 
 # The bot token: the OIDC token is requested for the openagentd audience and
 # sent to the service; the returned token is masked.
@@ -122,6 +123,19 @@ jq -e '.reviews[102].body | (contains("secret") | not) and contains("<sub>Review
   fail "hidden model in the comment"
 ! grep -q secret "$GITHUB_STEP_SUMMARY" || fail "hidden model in the summary"
 grep -q '| 10 | 5 | 15 |' "$GITHUB_STEP_SUMMARY" || fail "usage missing from the hidden-model summary"
+
+# Cost: the bot's latest review carries its diff's hash; the same diff is
+# not reviewed again, and max-reviews caps the reviews on one PR.
+jq -e '.reviews[102].body | contains("<!-- openagentd-diff: ")' "$state" >/dev/null || fail "diff hash not in the review"
+diffrun() { : >"$GITHUB_OUTPUT"; GH_TOKEN=t OUT_DIR="$tmp/e" MAX_BYTES=1000 "$@" bash "$scripts/get-diff.sh" >"$tmp/log"; }
+diffrun env
+grep -q 'unchanged since the last review' "$tmp/log" || fail "unchanged diff reviewed again"
+edit '.diff = "diff --git a/x b/x\n+changed\n"'
+diffrun env
+! grep -q 'skip=true' "$GITHUB_OUTPUT" || fail "changed diff skipped"
+diffrun env MAX_REVIEWS=2
+grep -q 'already has 2 reviews' "$tmp/log" || fail "max-reviews not applied"
+edit '.diff = "diff --git a/x b/x\n+hello\n"'
 
 # The github-token fallback posts as github-actions[bot]; a token without
 # pull-requests: write gets an error that says so.

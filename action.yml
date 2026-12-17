@@ -27,6 +27,12 @@ inputs:
   max-diff-bytes:
     description: Larger diffs are not reviewed; the review says so.
     default: "200000"
+  settle-seconds:
+    description: Seconds to wait before reviewing, so that with cancel-in-progress a burst of pushes costs one review. 0 to start at once.
+    default: "60"
+  max-reviews:
+    description: Most reviews the bot posts on one pull request; later pushes are skipped. 0 for no limit.
+    default: "10"
   agentd-version:
     description: The agentd release that runs the review.
     default: "4.1.0"
@@ -65,10 +71,13 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         OUT_DIR: ${{ runner.temp }}/openagentd-review
         MAX_BYTES: ${{ inputs.max-diff-bytes }}
+        SETTLE: ${{ inputs.settle-seconds }}
+        MAX_REVIEWS: ${{ inputs.max-reviews }}
+        BOT_LOGIN: ${{ inputs.github-token != '' && 'github-actions[bot]' || 'openagentd[bot]' }}
       run: bash "$GITHUB_ACTION_PATH/scripts/get-diff.sh"
 
     - name: Install agentd
-      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.stale != 'true' && steps.diff.outputs.too-large != 'true'
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.agentd-version }}
@@ -78,7 +87,7 @@ runs:
         echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 
     - name: Review
-      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.stale != 'true' && steps.diff.outputs.too-large != 'true'
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.skip != 'true' && steps.diff.outputs.too-large != 'true'
       shell: bash
       env:
         MODEL: ${{ inputs.model }}
@@ -91,7 +100,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/scripts/run-review.sh"
 
     - name: Post the review
-      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.stale != 'true'
+      if: steps.check.outputs.skip != 'true' && steps.diff.outputs.skip != 'true'
       shell: bash
       env:
         GITHUB_TOKEN_INPUT: ${{ inputs.github-token }}

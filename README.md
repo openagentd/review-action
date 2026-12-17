@@ -41,6 +41,20 @@ jobs:
 Each run's tokens and estimated cost are in the run's summary and in the
 `openagentd-review-usage` artifact.
 
+### Cost
+
+Each review is one model call on your key. The action skips the call when
+it would not tell you anything new:
+
+- It waits `settle-seconds` (60) before reading the diff. With
+  `cancel-in-progress`, as above, a burst of pushes is reviewed once, by
+  the newest run.
+- The diff is the same as in the bot's last review (a re-run, a label, an
+  empty commit).
+- The bot has posted `max-reviews` (10) reviews on the pull request.
+- Drafts are skipped by the job's `if`, and diffs over `max-diff-bytes`
+  are not sent to the model.
+
 ### Review pull requests from forks
 
 GitHub gives `pull_request` runs from forks no secrets, so those pull
@@ -147,6 +161,8 @@ The review then posts as github-actions[bot].
 | `instructions` | | Extra review instructions for this repository |
 | `timeout` | `10m` | Longest a review may run |
 | `max-diff-bytes` | `200000` | Larger diffs are not reviewed; the review says so |
+| `settle-seconds` | `60` | Wait before reviewing, so a burst of pushes costs one review; `0` starts at once |
+| `max-reviews` | `10` | Most reviews on one pull request; `0` for no limit |
 | `agentd-version` | `4.1.0` | The agentd release that runs the review |
 | `github-token` | | Post with this token instead of as openagentd[bot] |
 
