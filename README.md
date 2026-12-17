@@ -41,6 +41,14 @@ jobs:
 Each run's tokens and estimated cost are in the run's summary and in the
 `openagentd-review-usage` artifact.
 
+Each review opens with a verdict (**Ready to merge**, **Changes needed** or
+**Needs a decision**) and a count of findings, then a short summary of the
+change. Findings are grouped as **Must fix** and **Should fix**, with nits
+collapsed; each gives the file and line, the problem and a fix. The verdict
+is advice: the review is always posted as a comment. Its footer says the
+review read only the diff and ran no tests or CI. Use `instructions` to add
+your repository's own rules.
+
 ### Cost
 
 Each review is one model call on your key. The action skips the call when

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Stands in for `agentd run` in test/run.sh: writes the environment it got
-# to $FAKE_ENV_OUT, a review to the -o file, and a result naming the model
-# on stdout, and names the model on stderr as a real error would.
+# to $FAKE_ENV_OUT, its prompt (the last argument) to $FAKE_PROMPT_OUT if
+# set, a review to the -o file, and a result naming the model on stdout,
+# and names the model on stderr as a real error would.
 set -euo pipefail
+[ -z "${FAKE_PROMPT_OUT:-}" ] || printf '%s\n' "${!#}" >"$FAKE_PROMPT_OUT"
 out="" model=""
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -100,6 +100,8 @@ edit '.comments = [{"id": 1, "user": {"login": "mallory"}, "body": "<!-- openage
 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
 jq -e '(.reviews | length == 102) and (.reviews[101] | .event == "COMMENT" and .commit_id == "sha1" and (.body | contains("First review.")))' \
   "$state" >/dev/null || fail "review not created"
+jq -e '.reviews[101].body | endswith("</a> [OpenAgentd](https://openagentd.dev) with `provider:model` from the diff only; tests and CI not run.</sub>")' \
+  "$state" >/dev/null || fail "footer does not name the model or say only the diff was read"
 jq -e '.deleted == [2] and .comments == [{"id": 1, "user": {"login": "mallory"}, "body": "<!-- openagentd-review -->\nfake"}]' \
   "$state" >/dev/null || fail "old comment not deleted, or another's touched"
 jq -e '.auth_seen[-1] == "Bearer ghs_bot"' "$state" >/dev/null || fail "not posted with the bot token"
@@ -119,7 +121,7 @@ jq -e '.reviews[102].body | contains("Not reviewed: The diff is")' "$state" >/de
 # Hidden model: neither the review nor the summary names it.
 : >"$GITHUB_STEP_SUMMARY"
 MODEL=secretprov:secret-model SHOW_MODEL=false HEAD_SHA=sha2 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null
-jq -e '.reviews[102].body | (contains("secret") | not) and contains("<sub>Reviewed by <a href=\"https://openagentd.dev\"><img src=\"https://openagentd.dev/apple-touch-icon.png\"") and endswith("</a> [OpenAgentd](https://openagentd.dev).</sub>")' "$state" >/dev/null ||
+jq -e '.reviews[102].body | (contains("secret") | not) and contains("<sub>Reviewed by <a href=\"https://openagentd.dev\"><img src=\"https://openagentd.dev/apple-touch-icon.png\"") and endswith("</a> [OpenAgentd](https://openagentd.dev) from the diff only; tests and CI not run.</sub>")' "$state" >/dev/null ||
   fail "hidden model in the comment"
 ! grep -q secret "$GITHUB_STEP_SUMMARY" || fail "hidden model in the summary"
 grep -q '| 10 | 5 | 15 |' "$GITHUB_STEP_SUMMARY" || fail "usage missing from the hidden-model summary"
@@ -175,9 +177,14 @@ if AGENTD="$fake" MODEL=p:m CREDENTIALS='AWS_ROLE_ARN=arn:aws:iam::1:role/r' DIF
 grep -q 'AWS refused the role (AccessDenied)' "$tmp/err" || fail "STS refusal not reported"
 ! grep -q 123456789012 "$tmp/err" || fail "the AWS account id was printed"
 edit 'del(.sts_error)'
-AGENTD="$fake" MODEL=p:shown-model DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/k" bash "$scripts/run-review.sh" 2>"$tmp/err"
+AGENTD="$fake" MODEL=p:shown-model DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/k" FAKE_PROMPT_OUT="$tmp/prompt" \
+  EXTRA_PROMPT="Check the changelog." bash "$scripts/run-review.sh" 2>"$tmp/err"
 grep -q 'provider error from p:shown-model' "$tmp/err" || fail "agentd output hidden with the model shown"
 grep -q '^::stop-commands::' "$tmp/err" || fail "agentd's log not shielded from workflow commands"
+grep -q '^\*\*Verdict: Changes needed\.\*\* 1 must-fix, 2 should-fix\.$' "$tmp/prompt" || fail "prompt does not show the verdict line"
+grep -q 'exactly one of: Ready to merge (nothing blocking), Changes needed' "$tmp/prompt" || fail "prompt does not list the verdicts"
+grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/prompt" || fail "backticks lost from the prompt"
+tail -1 "$tmp/prompt" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
 
 # The review itself, when an agentd and a stub model are given.
 if [ -n "${AGENTD:-}" ] && [ -n "${STUB_MODEL:-}" ]; then
