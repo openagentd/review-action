@@ -103,9 +103,10 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/scripts/post-review.sh"
 
     - name: Keep the usage
-      if: always() && steps.check.outputs.skip != 'true' && hashFiles(format('{0}/openagentd-review/result.json', runner.temp)) != ''
+      if: always() && steps.check.outputs.skip != 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: openagentd-review-usage
         path: ${{ runner.temp }}/openagentd-review/result.json
+        if-no-files-found: ignore
         retention-days: 30
