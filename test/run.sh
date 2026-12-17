@@ -183,6 +183,8 @@ grep -q 'provider error from p:shown-model' "$tmp/err" || fail "agentd output hi
 grep -q '^::stop-commands::' "$tmp/err" || fail "agentd's log not shielded from workflow commands"
 grep -q '^\*\*Verdict: Changes needed\.\*\* 1 must-fix, 2 should-fix\.$' "$tmp/prompt" || fail "prompt does not show the verdict line"
 grep -q 'exactly one of: Ready to merge (nothing blocking), Changes needed' "$tmp/prompt" || fail "prompt does not list the verdicts"
+grep -q 'Must fix only when the diff alone shows it will happen. If it depends on code the diff does not show, it is Should fix' "$tmp/prompt" ||
+  fail "prompt lets unseen code make a must-fix"
 grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/prompt" || fail "backticks lost from the prompt"
 tail -1 "$tmp/prompt" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
 
