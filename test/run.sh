@@ -23,6 +23,38 @@ export GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary"
 export ACTIONS_ID_TOKEN_REQUEST_URL="http://127.0.0.1:$port/oidc?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN=req
 export TOKEN_SERVICE="http://127.0.0.1:$port/token"
 
+# The event gate: which runs review. ok/skip/err per case.
+gate() {
+  local want="$1"; shift
+  : >"$tmp/gate"
+  if env GITHUB_OUTPUT="$tmp/gate" BASE_REPO=o/r "$@" bash "$scripts/check-event.sh" >"$tmp/gate.log" 2>&1; then
+    if grep -q skip=true "$tmp/gate"; then got=skip; else got=ok; fi
+  else got=err; fi
+  [ "$got" = "$want" ] || fail "gate: want $want, got $got for $*"
+}
+fork=(HEAD_REPO=x/r AUTHOR_ASSOCIATION=NONE)
+gate ok EVENT=pull_request ACTION=opened HEAD_REPO=o/r
+gate skip EVENT=pull_request ACTION=opened "${fork[@]}"
+grep -q 'pull_request_target' "$tmp/gate.log" || fail "fork skip does not point to pull_request_target"
+gate err EVENT=push HEAD_REPO=o/r
+gate err EVENT=pull_request_target HEAD_REPO=o/r FORK_REVIEWS=maybe
+gate ok EVENT=pull_request_target ACTION=synchronize HEAD_REPO=o/r
+gate skip EVENT=pull_request_target ACTION=opened "${fork[@]}"
+grep -q 'openagentd-review label' "$tmp/gate.log" || fail "no label hint"
+gate ok EVENT=pull_request_target ACTION=opened HEAD_REPO=x/r AUTHOR_ASSOCIATION=CONTRIBUTOR
+gate ok EVENT=pull_request_target ACTION=labeled LABEL=openagentd-review "${fork[@]}" 'PR_LABELS=["openagentd-review"]'
+gate ok EVENT=pull_request_target ACTION=synchronize "${fork[@]}" 'PR_LABELS=["bug","openagentd-review"]'
+gate skip EVENT=pull_request_target ACTION=labeled LABEL=bug "${fork[@]}" 'PR_LABELS=["bug","openagentd-review"]'
+gate skip EVENT=pull_request_target ACTION=labeled LABEL=bug HEAD_REPO=o/r
+gate ok EVENT=pull_request_target ACTION=opened "${fork[@]}" FORK_REVIEWS=all
+gate skip EVENT=pull_request_target ACTION=opened HEAD_REPO=x/r AUTHOR_ASSOCIATION=OWNER FORK_REVIEWS=off
+gate skip EVENT=pull_request ACTION=opened "${fork[@]}" FORK_REVIEWS=all
+gate skip EVENT=pull_request_target ACTION=opened HEAD_REPO= AUTHOR_ASSOCIATION=NONE
+gate ok EVENT=pull_request_target ACTION=labeled LABEL=OpenAgentd-Review "${fork[@]}" 'PR_LABELS=["OpenAgentd-Review"]'
+gate skip EVENT=pull_request_target ACTION=labeled LABEL=openagentd-review-x "${fork[@]}" 'PR_LABELS=["openagentd-review-x"]'
+gate skip EVENT=pull_request_target ACTION=opened "${fork[@]}" 'PR_LABELS=not json'
+gate skip EVENT=pull_request_target ACTION=opened "${fork[@]}" PR_LABELS=
+
 # The diff: fetched, then refused for size by our limit and by GitHub's.
 edit '.diff = "diff --git a/x b/x\n+hello\n"'
 out="$tmp/a"
@@ -104,6 +136,7 @@ grep -q 'AWS refused the role (AccessDenied)' "$tmp/err" || fail "STS refusal no
 edit 'del(.sts_error)'
 AGENTD="$fake" MODEL=p:shown-model DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/k" bash "$scripts/run-review.sh" 2>"$tmp/err"
 grep -q 'provider error from p:shown-model' "$tmp/err" || fail "agentd output hidden with the model shown"
+grep -q '^::stop-commands::' "$tmp/err" || fail "agentd's log not shielded from workflow commands"
 
 # The review itself, when an agentd and a stub model are given.
 if [ -n "${AGENTD:-}" ] && [ -n "${STUB_MODEL:-}" ]; then

@@ -15,6 +15,9 @@ inputs:
   show-model:
     description: Name the model in the comment, the run summary and the log. With false, none of them name the model or provider; pass the model from a secret too.
     default: "true"
+  fork-reviews:
+    description: 'Which fork pull requests a pull_request_target run reviews: trusted (authors who are members, collaborators or earlier contributors, or PRs labelled openagentd-review), all, or off.'
+    default: trusted
   instructions:
     description: Extra review instructions for this repository.
     default: ""
@@ -42,17 +45,14 @@ runs:
       shell: bash
       env:
         EVENT: ${{ github.event_name }}
+        ACTION: ${{ github.event.action }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         BASE_REPO: ${{ github.repository }}
-      run: |
-        if [ "$EVENT" != pull_request ]; then
-          echo "::error::OpenAgentd review runs on the pull_request event only (this run: $EVENT)."
-          exit 1
-        fi
-        if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
-          echo "::notice::Skipped: pull requests from forks get no secrets, so there is no model key to review with."
-          echo "skip=true" >>"$GITHUB_OUTPUT"
-        fi
+        AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        LABEL: ${{ github.event.label.name }}
+        PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        FORK_REVIEWS: ${{ inputs.fork-reviews }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/check-event.sh"
 
     - name: Get the diff
       id: diff

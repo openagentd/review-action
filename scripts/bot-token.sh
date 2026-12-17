@@ -39,7 +39,7 @@ error="$(jq -r '.error // empty' <<<"$body" 2>/dev/null || true)"
 case "$error" in
   app_not_installed) hint="Install the openagentd GitHub App on this repository: https://github.com/apps/openagentd" ;;
   permission_not_granted) hint="Accept the openagentd App's requested permissions in this repository's or organization's settings." ;;
-  event_not_allowed) hint="openagentd[bot] posts only from pull_request workflows." ;;
+  event_not_allowed) hint="openagentd[bot] posts only from pull_request and pull_request_target workflows." ;;
   rate_limited) hint="Too many requests; the next push will try again." ;;
   *) hint="The token service answered HTTP $code${error:+ ($error)}." ;;
 esac

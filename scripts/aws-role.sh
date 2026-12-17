@@ -46,7 +46,7 @@ for name, tag in (("AWS_ACCESS_KEY_ID", "AccessKeyId"), ("AWS_SECRET_ACCESS_KEY"
     print(name + "=" + value)
 ' <<<"$xml" 2>&1)" || {
   # Only the AWS error code: its message can name the account and role.
-  echo "::error::AWS refused the role (${creds#error=}). Check the role's trust policy allows this repository's pull_request workflows." >&2
+  echo "::error::AWS refused the role (${creds#error=}). Check the role's trust policy allows this repository's ${GITHUB_EVENT_NAME:-pull_request} workflows." >&2
   exit 1
 }
 while IFS= read -r line; do echo "::add-mask::${line#*=}" >&2; done <<<"$creds"

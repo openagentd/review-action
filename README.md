@@ -40,6 +40,41 @@ jobs:
 Each run's tokens and estimated cost are in the run's summary and in the
 `openagentd-review-usage` artifact.
 
+### Review pull requests from forks
+
+GitHub gives `pull_request` runs from forks no secrets, so those pull
+requests are skipped. To review them, run on `pull_request_target`
+instead: GitHub then runs your base branch's workflow, with its secrets,
+for every pull request, forks included.
+
+```yaml
+on:
+  pull_request_target:
+    types: [opened, synchronize, ready_for_review, labeled]
+concurrency:
+  # Adding an unrelated label must not cancel a running review.
+  group: openagentd-review-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name != 'openagentd-review' && github.run_id || 'review' }}
+  cancel-in-progress: true
+```
+
+Keep the same `permissions` and job. **Never check out or run the pull
+request's code in this workflow**: its secrets, and with `id-token: write`
+an openagentd[bot] token that can write to pull requests, would then sit
+beside code anyone can write. The action itself only reads the diff
+through the API. The review is public and a pull request's text can steer
+it, so keep `instructions` free of anything you would not publish.
+
+Anyone can open a pull request from a fork, and each review spends your
+model budget, so `fork-reviews` decides which ones run:
+
+- `trusted` (default): authors who are members, collaborators or earlier
+  contributors (a commit in the repository). For anyone else a
+  maintainer adds the `openagentd-review` label; only people with triage
+  or write access can. The label stays, so later pushes are reviewed too;
+  remove it to stop.
+- `all`: every pull request from a fork.
+- `off`: none.
+
 ### Keep the provider and model private
 
 Pass both from secrets and set `show-model: false`. The workflow file then
@@ -65,17 +100,26 @@ Put `AWS_ROLE_ARN=arn:aws:iam::<account>:role/<role>` and
 `AWS_BEDROCK_REGION=<region>` in `credentials`. Each run trades the job's
 OIDC token for temporary credentials of that role, valid for an hour. In
 AWS, add the identity provider `token.actions.githubusercontent.com`
-(audience `sts.amazonaws.com`) and let the role be assumed only by your
-repository's pull request workflows:
+(audience `sts.amazonaws.com`) and let the role be assumed only by this
+workflow file, run from your default branch (`pull_request_target`) or a
+pull request (`pull_request`):
 
 ```json
 "Condition": {
-  "StringEquals": {
-    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-    "token.actions.githubusercontent.com:sub": "repo:<owner>/<repo>:pull_request"
+  "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
+  "StringLike": {
+    "token.actions.githubusercontent.com:sub": "repo:<owner>/<repo>:*",
+    "token.actions.githubusercontent.com:job_workflow_ref": [
+      "<owner>/<repo>/.github/workflows/openagentd-review.yml@refs/heads/main",
+      "<owner>/<repo>/.github/workflows/openagentd-review.yml@refs/pull/*/merge"
+    ]
   }
 }
 ```
+
+Newer repositories put IDs in `sub` (`repo:<owner>@<owner-id>/<repo>@<repo-id>:*`);
+`gh api repos/<owner>/<repo>/actions/oidc/customization/sub` shows which
+form yours uses.
 
 Give the role only what the review needs: invoking your model, and
 `bedrock:CallWithBearerToken`.
@@ -93,6 +137,7 @@ The review then posts as github-actions[bot].
 | `model` | (required) | `<provider>:<model>` |
 | `credentials` | | Provider variables as `NAME=value` lines, from a secret; `AWS_ROLE_ARN` gets temporary AWS credentials |
 | `show-model` | `true` | `false` names no model or provider in the comment, summary, log or artifact |
+| `fork-reviews` | `trusted` | Which fork pull requests a `pull_request_target` run reviews: `trusted`, `all` or `off` |
 | `instructions` | | Extra review instructions for this repository |
 | `timeout` | `10m` | Longest a review may run |
 | `max-diff-bytes` | `200000` | Larger diffs are not reviewed; the comment says so |
@@ -105,10 +150,12 @@ Only read the diff and write text. The diff comes from the API, so the
 pull request's files are never checked out, and the agent runs in an empty
 folder with every tool refused: no shell, no file access, no web. Text in
 the diff is treated as data. Pull requests from forks are skipped, because
-GitHub gives their workflows no secrets.
+GitHub gives their `pull_request` workflows no secrets; see [Review pull
+requests from forks](#review-pull-requests-from-forks).
 
 openagentd[bot]'s token comes from `github.openagentd.dev`, which checks
-GitHub's signed proof that the request comes from a `pull_request`
-workflow of this repository, and returns a token for this repository only
+GitHub's signed proof that the request comes from a `pull_request` or
+`pull_request_target` workflow of this repository, and returns a token for
+this repository only
 (pull requests: write, contents: read), valid for at most an hour. No code
 and no model traffic goes there.

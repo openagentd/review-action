@@ -122,7 +122,11 @@ if [ "$SHOW_MODEL" = false ]; then
   fi
   [ "$status" -eq 0 ] || echo "::error::The review failed (agentd exit $status). Its output is hidden because show-model is false; rerun with show-model: true to see it." >&2
 else
+  # The log can quote the diff; keep the runner from reading it as commands.
+  stop="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  echo "::stop-commands::$stop" >&2
   cat "$log" >&2
+  echo "::$stop::" >&2
 fi
 
 rm -rf "$home"
