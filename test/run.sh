@@ -213,6 +213,16 @@ grep -q 'Must fix only when the diff alone shows it will happen. If it depends o
 grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/profile" || fail "backticks lost from the profile"
 tail -1 "$tmp/profile" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
 [ "$(cat "$tmp/prompt")" = "$(printf 'Review this pull request.\n\nIts unified diff follows.')" ] || fail "user message carries more than the request"
+grep -q 'no verdict line; it is posted whole' "$tmp/err" || fail "no warning for a review without a verdict"
+[ "$(cat "$tmp/k/review.md")" = "Looks fine." ] || fail "a review without a verdict was changed"
+
+# Only the review is posted: text from turns before it is dropped, and a
+# verdict quoted later in the review stays.
+AGENTD="$fake" MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/v" \
+  FAKE_REPLY="$(printf 'Let me read the diff.Now the tests.**Verdict: Ready to merge.**\n\nIt quotes **Verdict: x** here.')" \
+  bash "$scripts/run-review.sh" >/dev/null 2>&1
+[ "$(cat "$tmp/v/review.md")" = "$(printf '**Verdict: Ready to merge.**\n\nIt quotes **Verdict: x** here.')" ] ||
+  fail "text before the verdict was posted"
 
 # The title and description go in the user message, in a fence they cannot
 # close.

@@ -227,6 +227,18 @@ log="$home/agentd.log"
     --output result -o "$OUT_DIR/review.md" "$prompt" <"$stdin" >"$OUT_DIR/result.json" 2>"$log"
 ) || status=$?
 
+# The -o file holds the text of every turn, so what the model wrote
+# between tool calls comes before the review. Keep the review only: from
+# its first verdict line on.
+if [ -s "$OUT_DIR/review.md" ]; then
+  text="$(cat "$OUT_DIR/review.md")"
+  if [[ "$text" == *"**Verdict:"* ]]; then
+    printf '**Verdict:%s\n' "${text#*"**Verdict:"}" >"$OUT_DIR/review.md"
+  else
+    echo "::warning::The review has no verdict line; it is posted whole." >&2
+  fi
+fi
+
 if [ "$SHOW_MODEL" = false ]; then
   if [ -s "$OUT_DIR/result.json" ]; then
     jq '{status, usage}' "$OUT_DIR/result.json" >"$OUT_DIR/result.json.new" && mv "$OUT_DIR/result.json.new" "$OUT_DIR/result.json"

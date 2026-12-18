@@ -89,6 +89,28 @@ edits the bot's last review instead of posting another, so `max-reviews`
 does not stop it; it still costs a model call. Only people with triage or
 write access can add labels.
 
+### Review only on request
+
+To review only when a maintainer asks, run on `labeled` alone and skip
+other labels in the job's `if`:
+
+```yaml
+on:
+  pull_request_target:
+    types: [labeled]
+# ...
+jobs:
+  review:
+    if: ${{ github.event.label.name == 'openagentd-review' && !github.event.pull_request.draft }}
+# ...
+        with:
+          force: true
+          settle-seconds: 0
+```
+
+Adding the `openagentd-review` label starts a review. To review new
+pushes, remove the label and add it again.
+
 ### Review pull requests from forks
 
 GitHub gives `pull_request` runs from forks no secrets, so those pull
