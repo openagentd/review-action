@@ -312,7 +312,7 @@ Binary files a/img.png and b/img.png differ
 EOF
 printf "stale\n" >"$tmp/base/.pr-diff/099.diff"
 AGENTD="$fake" FAKE_VERSION=4.2.0 MODEL=p:m DIFF_FILE="$tmp/multi.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" \
-  FAKE_PROMPT_OUT="$tmp/prompt" FAKE_PROFILE_OUT="$tmp/profile" bash "$scripts/run-review.sh" >/dev/null 2>&1
+  FAKE_PROMPT_OUT="$tmp/prompt" FAKE_PROFILE_OUT="$tmp/profile" bash "$scripts/run-review.sh" >/dev/null 2>&1 || fail "review with the base failed"
 [ "$(find "$tmp/base/.pr-diff" -type f | wc -l | tr -d " ")" = 5 ] || fail "not one diff file per changed file, or an old one left"
 [ ! -e "$tmp/etc" ] || fail "a path from the diff became a path on disk"
 grep -q '^+++ an added line' "$tmp/base/.pr-diff/001.diff" || fail "first file's diff not kept whole"
