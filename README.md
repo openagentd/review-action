@@ -199,6 +199,7 @@ The review then posts as github-actions[bot].
 | `max-reviews` | `10` | Most reviews on one pull request; `0` for no limit |
 | `force` | `false` | Review even if the diff is unchanged, editing the bot's last review; see [Review again](#review-again) |
 | `read-code` | `true` | Let the reviewer read the base branch's files; see [What the reviewer can do](#what-the-reviewer-can-do) |
+| `extra-dir` | | A folder of more files for the reviewer, copied to `.pr-extra/`; see [What the reviewer can do](#what-the-reviewer-can-do) |
 | `agentd-version` | `4.2.0` | The agentd release that runs the review |
 | `github-token` | | Post with this token instead of as openagentd[bot] |
 
@@ -224,6 +225,12 @@ changed file in `.pr-diff/` in the copy, numbered rather than named after
 the pull request's paths, and the prompt lists them with their status and
 line counts. The reviewer reads the diffs it needs, so a large diff is not
 sent again with every model call.
+
+`extra-dir` adds a folder that an earlier step of your workflow filled, for
+example the source a pull request pins. It is copied without `.git` to
+`.pr-extra/` in the copy; describe it in `instructions`. Its files are data
+to the reviewer, the same as the diff. Fetch it without running anything
+from it: a `pull_request_target` job holds your secrets.
 
 Pull requests from forks are skipped, because GitHub gives their
 `pull_request` workflows no secrets; see [Review pull requests from

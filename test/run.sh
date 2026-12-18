@@ -323,9 +323,28 @@ for line in '001.diff  modified  +1 -1  src/a.py' '002.diff  added  +1 -0  new.t
 done
 ! grep -q 'hello' "$tmp/prompt" || fail "the diff is still in the user message"
 grep -q 'Read every diff' "$tmp/profile" || fail "profile does not send the agent to the diffs"
+! grep -q 'pr-extra' "$tmp/prompt" || fail "prompt names .pr-extra without extra-dir"
+
+# extra-dir is copied to .pr-extra/ without .git, replacing an old copy.
+mkdir -p "$tmp/extra/omni/.git" "$tmp/extra/omni/sub/.git" "$tmp/base/.pr-extra"
+echo '{"name":"omni"}' >"$tmp/extra/omni/plugin.json"
+echo secret >"$tmp/extra/omni/.git/config"
+echo secret >"$tmp/extra/omni/sub/.git/config"
+echo stale >"$tmp/base/.pr-extra/old.txt"
+AGENTD="$fake" FAKE_VERSION=4.2.0 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" EXTRA_DIR="$tmp/extra" \
+  FAKE_PROMPT_OUT="$tmp/prompt" bash "$scripts/run-review.sh" >/dev/null 2>&1 || fail "review with extra-dir failed"
+[ -f "$tmp/base/.pr-extra/omni/plugin.json" ] || fail "extra-dir not copied to .pr-extra"
+[ -z "$(find "$tmp/base/.pr-extra" -name .git)" ] || fail ".git left in .pr-extra"
+[ ! -e "$tmp/base/.pr-extra/old.txt" ] || fail "an old .pr-extra file left"
+grep -q 'More files for this review are in .\.pr-extra/' "$tmp/prompt" || fail "prompt does not name .pr-extra"
+AGENTD="$fake" FAKE_VERSION=4.2.0 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" EXTRA_DIR="$tmp/none" \
+  FAKE_PROMPT_OUT="$tmp/prompt" bash "$scripts/run-review.sh" >"$tmp/log" 2>&1 || fail "review with a missing extra-dir failed"
+{ [ ! -e "$tmp/base/.pr-extra" ] && ! grep -q 'pr-extra' "$tmp/prompt"; } || fail "a missing extra-dir left .pr-extra or a prompt line"
+grep -q 'is not a folder' "$tmp/log" || fail "no notice for a missing extra-dir"
 AGENTD="$fake" FAKE_VERSION=4.1.9 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" \
-  FAKE_WORKSPACE_OUT="$tmp/ws" bash "$scripts/run-review.sh" >/dev/null 2>&1
+  EXTRA_DIR="$tmp/extra" FAKE_WORKSPACE_OUT="$tmp/ws" bash "$scripts/run-review.sh" >"$tmp/log" 2>&1
 { [ "$(cat "$tmp/ws")" != "$tmp/base" ] && [ ! -e "$tmp/m/read-code" ]; } || fail "an older agentd got the base"
+grep -q 'extra-dir is read only with the base branch' "$tmp/log" || fail "no notice that extra-dir was ignored"
 echo "Read review." >"$out/review.md"
 : >"$out/read-code"
 HEAD_SHA=sha3 OUT_DIR="$out" bash "$scripts/post-review.sh" 2>/dev/null

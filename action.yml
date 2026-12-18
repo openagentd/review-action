@@ -39,6 +39,9 @@ inputs:
   read-code:
     description: 'Let the reviewer read the base branch''s files (callers, types, tests, AGENTS.md), never the pull request''s own. Needs `contents: read`, and an agentd that keeps file reads inside that folder; with an older agentd the review reads the diff alone. false to review from the diff alone.'
     default: "true"
+  extra-dir:
+    description: 'A folder of more files for the reviewer to read, for example code the pull request points at that a step before this one fetched. With read-code it is copied, without .git, to .pr-extra/ in the workspace; say what it holds in instructions. Its files are treated as data. Ignored when the review reads the diff alone.'
+    default: ""
   agentd-version:
     description: The agentd release that runs the review.
     default: "4.2.0"
@@ -115,6 +118,7 @@ runs:
         DIFF_FILE: ${{ runner.temp }}/openagentd-review/pr.diff
         OUT_DIR: ${{ runner.temp }}/openagentd-review
         BASE_DIR: ${{ inputs.read-code == 'true' && format('{0}/openagentd-base', runner.temp) || '' }}
+        EXTRA_DIR: ${{ inputs.extra-dir }}
       run: bash "$GITHUB_ACTION_PATH/scripts/run-review.sh"
 
     - name: Post the review
