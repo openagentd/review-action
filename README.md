@@ -199,7 +199,7 @@ The review then posts as github-actions[bot].
 | `max-reviews` | `10` | Most reviews on one pull request; `0` for no limit |
 | `force` | `false` | Review even if the diff is unchanged, editing the bot's last review; see [Review again](#review-again) |
 | `read-code` | `true` | Let the reviewer read the base branch's files; see [What the reviewer can do](#what-the-reviewer-can-do) |
-| `agentd-version` | `4.1.0` | The agentd release that runs the review |
+| `agentd-version` | `4.2.0` | The agentd release that runs the review |
 | `github-token` | | Post with this token instead of as openagentd[bot] |
 
 ## What the reviewer can do
@@ -216,7 +216,7 @@ maintainers; the action removes `.git` and the repository's own agent
 profiles and MCP servers from the copy. The agent then holds one tool,
 `read`, and agentd refuses any path outside that copy, so it cannot reach
 the provider key or the runner's files. It has no shell and no web. This
-needs an agentd release that can hold reads to the copy; with an older one
+needs agentd 4.2.0 or later; with an older one
 the review reads the diff alone, and the run's log says so. A review's
 footer says which it read.
 

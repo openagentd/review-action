@@ -41,7 +41,7 @@ inputs:
     default: "true"
   agentd-version:
     description: The agentd release that runs the review.
-    default: "4.1.0"
+    default: "4.2.0"
   github-token:
     description: 'Post with this token instead of as openagentd[bot], for example `secrets.GITHUB_TOKEN` (needs `pull-requests: write`). Then the App and `id-token` are not needed.'
     default: ""

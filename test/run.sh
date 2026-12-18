@@ -228,9 +228,8 @@ tail -1 "$tmp/prompt" | grep -qx 'Its unified diff follows.' || fail "the diff i
 # shellcheck disable=SC2016 # the backticks are literal
 grep -q 'report it as Should fix at `PR description`' "$tmp/profile" || fail "profile does not check the description against the diff"
 
-# Reading the base branch. Until can-read.sh names an agentd release, no
-# agentd gets `read`: the base is not fetched and the review reads the diff
-# alone. A copy of the scripts with a release named checks the rest.
+# Reading the base branch. An agentd older than 4.2.0 does not get `read`:
+# the base is not fetched and the review reads the diff alone.
 srv="$tmp/srv/o/r.git"
 git init -q "$tmp/src"
 mkdir -p "$tmp/src/src" "$tmp/src/.agents/agents"
@@ -243,34 +242,30 @@ base_sha="$(git -C "$tmp/src" rev-parse HEAD)"
 git clone -q --bare "$tmp/src" "$srv"
 base() { env GH_TOKEN=ghs_secret REPO=o/r GITHUB_SERVER_URL="file://$tmp/srv" "$@"; }
 
-AGENTD="$fake" FAKE_VERSION=99.0.0 base BASE_SHA="$base_sha" BASE_DIR="$tmp/base0" bash "$scripts/get-base.sh" >"$tmp/log"
+AGENTD="$fake" FAKE_VERSION=4.1.0 base BASE_SHA="$base_sha" BASE_DIR="$tmp/base0" bash "$scripts/get-base.sh" >"$tmp/log"
 [ ! -e "$tmp/base0" ] || fail "base fetched while no agentd may read it"
 grep -q 'the review reads the diff alone' "$tmp/log" || fail "no notice that the review reads the diff alone"
 mkdir -p "$tmp/base0"
-AGENTD="$fake" FAKE_VERSION=99.0.0 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/l" BASE_DIR="$tmp/base0" \
+AGENTD="$fake" FAKE_VERSION=4.1.0 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/l" BASE_DIR="$tmp/base0" \
   FAKE_PROFILE_OUT="$tmp/profile" FAKE_SETTINGS_OUT="$tmp/settings" FAKE_WORKSPACE_OUT="$tmp/ws" bash "$scripts/run-review.sh" >/dev/null 2>&1
 [ "$(cat "$tmp/ws")" != "$tmp/base0" ] || fail "an agentd that cannot confine reads ran in the base"
 grep -q '{ tool: read, action: deny }' "$tmp/settings" || fail "read allowed without a confining agentd"
 grep -q 'You have no tools' "$tmp/profile" || fail "diff-only profile not used"
 [ ! -e "$tmp/l/read-code" ] || fail "diff-only review marked as reading code"
 
-gated="$tmp/gated"
-cp -R "$scripts" "$gated"
-sed -i.bak 's/^READ_MIN_AGENTD=""$/READ_MIN_AGENTD="4.2.0"/' "$gated/can-read.sh"
-grep -q '^READ_MIN_AGENTD="4.2.0"$' "$gated/can-read.sh" || fail "test could not name a release in can-read.sh"
-AGENTD="$fake" FAKE_VERSION=4.10.0 base BASE_SHA="$base_sha" BASE_DIR="$tmp/base" bash "$gated/get-base.sh" >/dev/null
+AGENTD="$fake" FAKE_VERSION=4.10.0 base BASE_SHA="$base_sha" BASE_DIR="$tmp/base" bash "$scripts/get-base.sh" >/dev/null
 [ -f "$tmp/base/src/a.py" ] && [ -f "$tmp/base/AGENTS.md" ] || fail "base files not checked out"
 [ ! -e "$tmp/base/.git" ] || fail ".git left in the base"
 [ ! -e "$tmp/base/.agents/agents" ] && [ ! -e "$tmp/base/.agents/mcp.json" ] || fail "the repository's agent profiles or MCP servers left in"
 ! grep -rq ghs_secret "$tmp/base" || fail "the token was written into the base"
 AGENTD="$fake" FAKE_VERSION=4.10.0 base BASE_SHA=0000000000000000000000000000000000000000 BASE_DIR="$tmp/base2" \
-  bash "$gated/get-base.sh" >"$tmp/log" || fail "a failed fetch failed the run"
+  bash "$scripts/get-base.sh" >"$tmp/log" || fail "a failed fetch failed the run"
 [ ! -e "$tmp/base2" ] || fail "failed fetch not cleaned up"
 grep -q '::warning::Could not get the base branch' "$tmp/log" || fail "failed fetch not reported"
 ! grep -q ghs_secret "$tmp/log" || fail "the token was printed"
 
 AGENTD="$fake" FAKE_VERSION=4.10.0 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" \
-  FAKE_PROFILE_OUT="$tmp/profile" FAKE_SETTINGS_OUT="$tmp/settings" FAKE_WORKSPACE_OUT="$tmp/ws" bash "$gated/run-review.sh" >/dev/null 2>&1
+  FAKE_PROFILE_OUT="$tmp/profile" FAKE_SETTINGS_OUT="$tmp/settings" FAKE_WORKSPACE_OUT="$tmp/ws" bash "$scripts/run-review.sh" >/dev/null 2>&1
 [ "$(cat "$tmp/ws")" = "$tmp/base" ] || fail "the reviewer does not run in the base"
 ! grep -q 'tool: read,' "$tmp/settings" || fail "read still denied"
 ! grep -qx '    - read' "$tmp/settings" || fail "read removed"
@@ -285,7 +280,7 @@ grep -q 'Must fix only when the diff and the files you read show it will happen.
 ! grep -q 'You have no tools' "$tmp/profile" || fail "profile says there are no tools"
 [ -e "$tmp/m/read-code" ] || fail "review not marked as reading code"
 AGENTD="$fake" FAKE_VERSION=4.1.9 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" \
-  FAKE_WORKSPACE_OUT="$tmp/ws" bash "$gated/run-review.sh" >/dev/null 2>&1
+  FAKE_WORKSPACE_OUT="$tmp/ws" bash "$scripts/run-review.sh" >/dev/null 2>&1
 [ "$(cat "$tmp/ws")" != "$tmp/base" ] && [ ! -e "$tmp/m/read-code" ] || fail "an older agentd got the base"
 echo "Read review." >"$out/review.md"
 : >"$out/read-code"

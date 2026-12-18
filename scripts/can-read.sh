@@ -5,9 +5,8 @@
 # (permissions.workspace_only). Otherwise prints why and exits 1.
 set -euo pipefail
 
-# The first agentd release with both. Empty until it ships, so that no agentd
-# gets `read` before then.
-READ_MIN_AGENTD=""
+# The first agentd release with both.
+READ_MIN_AGENTD="4.2.0"
 
 version="$("${AGENTD:-agentd}" --version 2>/dev/null | sed -n 's/^agentd v//p')"
 if [ -n "$READ_MIN_AGENTD" ] && [ -n "$version" ] &&
