@@ -216,9 +216,14 @@ maintainers; the action removes `.git` and the repository's own agent
 profiles and MCP servers from the copy. The agent then holds one tool,
 `read`, and agentd refuses any path outside that copy, so it cannot reach
 the provider key or the runner's files. It has no shell and no web. This
-needs agentd 4.2.0 or later; with an older one
-the review reads the diff alone, and the run's log says so. A review's
-footer says which it read.
+needs agentd 4.2.0 or later; with an older one the review reads the diff
+alone, and the run's log says so. A review's footer says which it read.
+
+In that mode the diff is not in the prompt. It is split into one file per
+changed file in `.pr-diff/` in the copy, numbered rather than named after
+the pull request's paths, and the prompt lists them with their status and
+line counts. The reviewer reads the diffs it needs, so a large diff is not
+sent again with every model call.
 
 Pull requests from forks are skipped, because GitHub gives their
 `pull_request` workflows no secrets; see [Review pull requests from

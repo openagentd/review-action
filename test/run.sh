@@ -212,7 +212,7 @@ grep -q 'Must fix only when the diff alone shows it will happen. If it depends o
 # shellcheck disable=SC2016 # the backticks are literal
 grep -q '^1\. \*\*One-line title\*\* `path/to/file.ts:42`$' "$tmp/profile" || fail "backticks lost from the profile"
 tail -1 "$tmp/profile" | grep -qx 'Check the changelog.' || fail "repository instructions not appended"
-[ "$(cat "$tmp/prompt")" = "Review this pull request. Its unified diff follows." ] || fail "user message carries more than the request"
+[ "$(cat "$tmp/prompt")" = "$(printf 'Review this pull request.\n\nIts unified diff follows.')" ] || fail "user message carries more than the request"
 
 # The title and description go in the user message, in a fence they cannot
 # close.
@@ -279,6 +279,50 @@ grep -q 'Must fix only when the diff and the files you read show it will happen.
   fail "must-fix rule not widened to the files read"
 ! grep -q 'You have no tools' "$tmp/profile" || fail "profile says there are no tools"
 [ -e "$tmp/m/read-code" ] || fail "review not marked as reading code"
+
+# With the base, the diff goes in .pr-diff/ one file per changed file, and
+# the user message lists them instead of carrying the diff.
+cat >"$tmp/multi.diff" <<'EOF'
+diff --git a/src/a.py b/src/a.py
+index 1..2 100644
+--- a/src/a.py
++++ b/src/a.py
+@@ -1,2 +1,2 @@
+--- a removed line that looks like a header
++++ an added line that looks like a header
+ kept
+diff --git a/new.txt b/new.txt
+new file mode 100644
+--- /dev/null
++++ b/new.txt
+@@ -0,0 +1 @@
++hello
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+diff --git a/old.txt b/../../etc/x
+similarity index 100%
+rename from old.txt
+rename to ../../etc/x
+diff --git a/img.png b/img.png
+Binary files a/img.png and b/img.png differ
+EOF
+printf "stale\n" >"$tmp/base/.pr-diff/099.diff"
+AGENTD="$fake" FAKE_VERSION=4.2.0 MODEL=p:m DIFF_FILE="$tmp/multi.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" \
+  FAKE_PROMPT_OUT="$tmp/prompt" FAKE_PROFILE_OUT="$tmp/profile" bash "$scripts/run-review.sh" >/dev/null 2>&1
+[ "$(find "$tmp/base/.pr-diff" -type f | wc -l | tr -d " ")" = 5 ] || fail "not one diff file per changed file, or an old one left"
+[ ! -e "$tmp/etc" ] || fail "a path from the diff became a path on disk"
+grep -q '^+++ an added line' "$tmp/base/.pr-diff/001.diff" || fail "first file's diff not kept whole"
+grep -q '^Binary files' "$tmp/base/.pr-diff/005.diff" || fail "last file's diff not written"
+for line in '001.diff  modified  +1 -1  src/a.py' '002.diff  added  +1 -0  new.txt' '003.diff  deleted  +0 -1  gone.txt' \
+  '004.diff  renamed  +0 -0  old.txt -> ../../etc/x' '005.diff  modified binary  +0 -0  img.png'; do
+  grep -qxF "$line" "$tmp/prompt" || fail "file list lacks: $line"
+done
+! grep -q 'hello' "$tmp/prompt" || fail "the diff is still in the user message"
+grep -q 'Read every diff' "$tmp/profile" || fail "profile does not send the agent to the diffs"
 AGENTD="$fake" FAKE_VERSION=4.1.9 MODEL=p:m DIFF_FILE="$tmp/small.diff" OUT_DIR="$tmp/m" BASE_DIR="$tmp/base" \
   FAKE_WORKSPACE_OUT="$tmp/ws" bash "$scripts/run-review.sh" >/dev/null 2>&1
 [ "$(cat "$tmp/ws")" != "$tmp/base" ] && [ ! -e "$tmp/m/read-code" ] || fail "an older agentd got the base"

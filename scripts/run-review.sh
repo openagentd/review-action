@@ -7,10 +7,12 @@
 # its prompt. With BASE_DIR (the base commit's files, get-base.sh) and an
 # agentd that can-read.sh accepts, it runs there and holds one tool, `read`,
 # which cannot leave that folder (permissions.workspace_only), so it can
-# open callers, types and tests. An older agentd cannot confine reads, and
-# the review then reads the diff alone. The PR's own files are never on
-# disk, so its AGENTS.md or agent profiles cannot reach the agent. The model
-# key is the only secret in its environment:
+# open callers, types and tests. The diff then goes in .pr-diff/ there, one
+# file per changed file (split-diff.sh), and the prompt lists them, so a
+# large diff is not sent again with every model call. An older agentd
+# cannot confine reads, and the review then reads the diff alone. The PR's
+# own files are never on disk, so its AGENTS.md or agent profiles cannot
+# reach the agent. The model key is the only secret in its environment:
 # either from the step's env, or from CREDENTIALS (NAME=value lines), which
 # only the agentd process gets. A CREDENTIALS line AWS_ROLE_ARN=… is traded
 # for temporary AWS credentials of that role (aws-role.sh).
@@ -103,7 +105,7 @@ profile="$config/agents/openagentd.md"
 printf -- '---\nname: openagentd\ndescription: Reviews a pull request from its diff.\nmodel: %s\n---\n' \
   "$(jq -n --arg m "$MODEL" '$m')" >"$profile"
 if [ "$read_code" = true ]; then
-  scope="Your workspace holds the repository at the pull request's base commit: the code before this change. The diff is the change; a file the diff adds exists only in the diff. Use \`read\` to open files and list folders there: the callers of what changed, the types and functions it uses, its tests, and the project's conventions."
+  scope="Your workspace holds the repository at the pull request's base commit: the code before this change. The change is in \`.pr-diff/\` there: one unified diff per changed file, listed in the message. A file the change adds exists only in its diff. Use \`read\` to open the diffs, and the files and folders around them: the callers of what changed, the types and functions it uses, its tests, and the project's conventions. Read every diff, unless it is generated or a lockfile; name any diff you did not read in the summary."
   check="Before you report a finding that depends on code outside the diff, read that code."
   seen="the diff and the files you read show"
   unseen="code you did not read"
@@ -164,19 +166,36 @@ printf '%s\n' "$body" >>"$profile"
 if [ -n "${EXTRA_PROMPT:-}" ]; then
   printf '\nThe repository'\''s own review instructions:\n%s\n' "$EXTRA_PROMPT" >>"$profile"
 fi
-prompt="Review this pull request. Its unified diff follows."
-# get-diff.sh writes the title and description. They go in a fence one
-# backtick longer than any run in them, so they cannot close it.
+
+# Text from the PR author goes in a fence one backtick longer than any run
+# in it, so it cannot close the fence.
+fenced() {
+  local ticks fence='```'
+  ticks="$(grep -o '`*' "$1" | awk '{ if (length > n) n = length } END { print n + 0 }')"
+  while [ "${#fence}" -le "$ticks" ]; do fence="$fence\`"; done
+  printf '%s\n%s\n%s' "$fence" "$(cat "$1")" "$fence"
+}
+prompt="Review this pull request."
+# get-diff.sh writes the title and description.
 pr_file="$(dirname "$DIFF_FILE")/pr.md"
 if [ -s "$pr_file" ]; then
-  ticks="$(grep -o '`*' "$pr_file" | awk '{ if (length > n) n = length } END { print n + 0 }')"
-  fence='```'
-  while [ "${#fence}" -le "$ticks" ]; do fence="$fence\`"; done
-  prompt="Review this pull request. Its title and description, from the author:
+  prompt="$prompt Its title and description, from the author:
 
-$fence
-$(cat "$pr_file")
-$fence
+$(fenced "$pr_file")"
+fi
+stdin="$DIFF_FILE"
+if [ "$read_code" = true ]; then
+  rm -rf "$workspace/.pr-diff"
+  mkdir "$workspace/.pr-diff"
+  bash "$here/split-diff.sh" "$DIFF_FILE" "$workspace/.pr-diff" >"$home/files.txt"
+  prompt="$prompt
+
+Its changed files, each with its diff in \`.pr-diff/\`, status, lines added and removed, and path:
+
+$(fenced "$home/files.txt")"
+  stdin=/dev/null
+else
+  prompt="$prompt
 
 Its unified diff follows."
 fi
@@ -191,7 +210,7 @@ log="$home/agentd.log"
   [ "${#extra[@]}" -eq 0 ] || export "${extra[@]}"
   export OPENAGENTD_CONFIG_DIR="$config" OPENAGENTD_DATA_DIR="$home/data" HOME="$home"
   exec "$AGENTD" run -C "$workspace" --model "$MODEL" --ephemeral --timeout "$TIMEOUT" \
-    --output result -o "$OUT_DIR/review.md" "$prompt" <"$DIFF_FILE" >"$OUT_DIR/result.json" 2>"$log"
+    --output result -o "$OUT_DIR/review.md" "$prompt" <"$stdin" >"$OUT_DIR/result.json" 2>"$log"
 ) || status=$?
 
 if [ "$SHOW_MODEL" = false ]; then
